@@ -186,7 +186,7 @@
 </template>
 
 <dialog id="settings" aria-labelledby="settings-title">
-	<div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
+	<div class="dialog-head"><h2 id="settings-title" tabindex="-1" autofocus>Settings</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
 
 	<h3>My books</h3>
 	<label class="switch"><input type="checkbox" id="save-books" checked> <span>Save my books in this browser</span></label>
@@ -223,7 +223,7 @@
 </dialog>
 
 <dialog id="send-help" aria-labelledby="send-help-title">
-	<div class="dialog-head"><h2 id="send-help-title">Send it to your e-reader</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
+	<div class="dialog-head"><h2 id="send-help-title" tabindex="-1" autofocus>Send it to your e-reader</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
 	<p id="send-downloaded" class="send-note" hidden>Downloaded <strong id="send-file"></strong>. This browser can't hand files to other apps, so send it from your downloads.</p>
 	<p id="send-big" class="send-note" hidden>This file is over 50 MB, the most Amazon takes by email. Use Amazon's Send to Kindle page or app instead.</p>
 	<h3>Kindle</h3>

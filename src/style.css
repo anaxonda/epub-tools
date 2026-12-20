@@ -255,3 +255,4 @@ dialog li { margin: 4px 0; }
 @media (pointer: coarse) {
 	#drag-hint { display: none; }
 }
+h2[tabindex="-1"]:focus { outline: none; }

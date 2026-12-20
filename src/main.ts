@@ -1499,6 +1499,11 @@ function render() {
 	const why = readyToMake();
 	const busy = Boolean(state.running);
 	$<HTMLButtonElement>("make").disabled = Boolean(why) || busy;
+	// once made, making it again is the lesser choice
+	const made = !$("result").hidden;
+	$("make").classList.toggle("primary", !made);
+	$("make").classList.toggle("secondary", made);
+	$("make").textContent = made ? "Make it again" : "Make it";
 	$("make-hint").textContent = busy ? "" : (why ?? "");
 	$("make-hint").hidden = !why || busy;
 }
