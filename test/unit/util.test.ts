@@ -107,7 +107,7 @@ test("when the bookmarklet was last used, in words", () => {
 });
 
 test("the bookmarklet check pages", () => {
-	assert.equal(isCheckPage("https://example.com/"), true);
+	assert.equal(isCheckPage("https://example.com/"), false);
 	assert.equal(isCheckPage("https://anaxonda.github.io/dala/lib/bookmarklet-test.html?x=1"), true);
 	assert.equal(isCheckPage("https://example.com/article"), false);
 	assert.equal(isCheckPage("not a url"), false);

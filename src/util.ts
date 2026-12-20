@@ -282,7 +282,7 @@ export function usedAgo(then: number, now = Date.now()): string {
  * The page "Check it works" opens. dala's own test page, once published:
  * https://anaxonda.github.io/dala/lib/bookmarklet-test.html
  */
-export const CHECK_PAGE = "https://example.com/";
+export const CHECK_PAGE = "https://anaxonda.github.io/dala/lib/bookmarklet-test.html";
 const CHECK_PAGES = ["https://anaxonda.github.io/dala/lib/bookmarklet-test.html", CHECK_PAGE];
 /** Is this a page only used to check the bookmarklet (so not one to read)? */
 export function isCheckPage(url: string): boolean {

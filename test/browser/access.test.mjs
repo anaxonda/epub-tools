@@ -12,6 +12,7 @@ import { ITEM, item } from "./hn.mjs";
 const TINY = new URL("../fixtures/tiny.epub", import.meta.url).pathname;
 const SHOTS = process.env.SHOTS !== "0";
 const BLOCKED = "https://blocked.example.com/2026/a-long-essay";
+const CHECK = "https://anaxonda.github.io/dala/lib/bookmarklet-test.html";
 const HN = `https://news.ycombinator.com/item?id=${ITEM}`;
 const UA = {
 	iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
@@ -43,6 +44,9 @@ async function offline(context, calls, problems) {
 		calls.push(`${request.method()} ${target}`);
 		if (target === `https://hn.algolia.com/api/v1/items/${ITEM}`) {
 			return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(item) });
+		}
+		if (request.isNavigationRequest() && target.startsWith(CHECK)) {
+			return route.fulfill({ status: 200, contentType: "text/html", body: PAGE("Bookmarklet test page") });
 		}
 		if (request.isNavigationRequest() && /^https:\/\/(blocked\.example\.com|example\.com)\//.test(target)) {
 			return route.fulfill({ status: 200, contentType: "text/html", body: PAGE(target.includes("example.com/") && !target.includes("blocked") ? "Example Domain" : "A blocked essay") });
@@ -249,7 +253,7 @@ for (const size of sizes) {
 				await page.locator("#way-bookmarklet").scrollIntoViewIfNeeded();
 				const [testPage] = await Promise.all([context.waitForEvent("page"), page.click("#check-bookmarklet")]);
 				await testPage.waitForLoadState();
-				assert.equal(testPage.url(), "https://example.com/");
+				assert.equal(testPage.url(), CHECK);
 				assert.match(await page.locator("#check-status").textContent(), /tap the bookmarklet/);
 				const tab = await bookmarklet(context, testPage);
 				await tab.waitForFunction(() => /Bookmarklet works/.test(document.querySelector("#toast")?.textContent ?? ""));
@@ -293,8 +297,9 @@ for (const size of sizes) {
 					await page.keyboard.press("Enter");
 					await page.waitForSelector(`#${id}:popover-open`);
 					await pop.locator("button[aria-label=Close]").click();
+					await page.waitForSelector(`#${id}:not(:popover-open)`, { state: "attached" });
 					assert.equal(await pop.isHidden(), true);
-					assert.equal(await button.getAttribute("aria-expanded"), "false");
+					await page.waitForFunction((b) => b.getAttribute("aria-expanded") === "false", await button.elementHandle());
 				}
 				assert.equal(picker, 0, "the file picker stayed shut");
 				clean(all, calls);
