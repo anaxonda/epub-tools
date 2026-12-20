@@ -2,13 +2,41 @@
 	"bitextual": {
 		"repo": "anaxonda/bitextual-epub",
 		"entry": "bitextual.js",
-		"local": "../bilingual/bt-bundle/packages/web/dist/lib",
-		"pages": "https://anaxonda.github.io/bitextual-epub/lib/"
+		"local": "../bilingual/bitextual/packages/web/dist/lib",
+		"pages": "https://anaxonda.github.io/bitextual-epub/lib/",
+		"commit": "7d80538bc0724888e7c993b122611ddf297508cb",
+		"files": [
+			"bitextual.js",
+			"hunalign.wasm",
+			"dictionaries/deu-eng.dic",
+			"dictionaries/deu-spa.dic",
+			"dictionaries/eng-deu.dic",
+			"dictionaries/eng-fra.dic",
+			"dictionaries/eng-ita.dic",
+			"dictionaries/eng-spa.dic",
+			"dictionaries/eng-tur.dic",
+			"dictionaries/fra-eng.dic",
+			"dictionaries/fra-spa.dic",
+			"dictionaries/ita-eng.dic",
+			"dictionaries/spa-deu.dic",
+			"dictionaries/spa-eng.dic",
+			"dictionaries/spa-fra.dic",
+			"dictionaries/tur-eng.dic"
+		]
 	},
 	"dala": {
 		"repo": "anaxonda/dala",
 		"entry": "dala.js",
 		"local": "../dala-browser/web/build/site/lib",
-		"pages": "https://anaxonda.github.io/dala/lib/"
+		"pages": "https://anaxonda.github.io/dala/lib/",
+		"commit": "bfd90e3fde63c2ea880c958a5dbf59edfacf1acc",
+		"files": [
+			"dala.js",
+			"capture.js"
+		],
+		"sha256": {
+			"dala.js": "68bdef0c574a79ad7f32dc022ff40b3487591df98432e43ea785d483aee6995d",
+			"capture.js": "3781713bf840ae4903be762fe811d898e4de717023df8168ef1b507c588b3fad"
+		}
 	}
 }

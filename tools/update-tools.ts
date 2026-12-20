@@ -2,10 +2,11 @@
 // copied in vendor/versions.json (repo, commit, SHA-256 of every file), so
 // the site only changes when this repo does.
 //
-//   node tools/update-tools.ts                  copy both from the local builds (tools.json "local")
-//   node tools/update-tools.ts --from pages     download from the tools' sites (tools.json "pages")
-//   node tools/update-tools.ts --from pages dala --commit 98be21f
-//                                               …and refuse unless the site serves that commit
+//   node tools/update-tools.ts                  download both from the tools' sites (tools.json
+//                                               "pages"), refusing unless they serve the pinned "commit"
+//   node tools/update-tools.ts dala --commit bfd90e3
+//                                               one tool, at a new pin (then update tools.json)
+//   node tools/update-tools.ts --from local     copy from local builds (tools.json "local")
 //   node tools/update-tools.ts --from stubs     the stand-ins in test/stubs (for working offline)
 //   node tools/update-tools.ts --check          verify vendor/ against versions.json
 
@@ -19,7 +20,18 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const vendor = join(root, "vendor");
 const versionsFile = join(vendor, "versions.json");
 
-type Tool = { repo: string; entry: string; local: string; pages: string };
+type Tool = {
+	repo: string;
+	entry: string;
+	local: string;
+	pages: string;
+	/** the commit to vendor from the site (it must be the one the site serves) */
+	commit?: string;
+	/** the files to take from the site, when it publishes no manifest.json */
+	files?: string[];
+	/** known SHA-256s (from the tool's own release notes), checked on download */
+	sha256?: Record<string, string>;
+};
 type Pinned = {
 	repo: string;
 	commit: string;
@@ -124,28 +136,25 @@ async function fromDir(dir: string): Promise<Map<string, Uint8Array>> {
 async function fromPages(
 	name: string,
 	tool: Tool,
-	commit?: string,
+	wanted?: string,
 ): Promise<{ files: Map<string, Uint8Array>; commit: string; version?: string }> {
 	const base = tool.pages.endsWith("/") ? tool.pages : `${tool.pages}/`;
+	const commit = wanted ?? tool.commit;
+	// a manifest.json if the site has one, else the file list in tools.json
+	let list = tool.files ?? [tool.entry];
+	let expected: Record<string, string> = { ...tool.sha256 };
+	let served: string | undefined;
 	const response = await fetch(new URL("manifest.json", base));
-	if (!response.ok) {
-		throw new Error(
-			`${name}: ${base}manifest.json isn't there (HTTP ${response.status}); the tool's site must list its bundle files and commit`,
-		);
+	if (response.ok) {
+		const manifest = (await response.json()) as { commit: string; files: string[] | Record<string, string> };
+		served = manifest.commit;
+		if (Array.isArray(manifest.files)) {
+			list = manifest.files;
+		} else {
+			list = Object.keys(manifest.files);
+			expected = { ...manifest.files, ...expected };
+		}
 	}
-	const manifest = (await response.json()) as {
-		commit: string;
-		version?: string;
-		files: string[] | Record<string, string>;
-	};
-	if (commit && !manifest.commit.startsWith(commit)) {
-		throw new Error(
-			`${name}: the site serves ${manifest.commit}, not ${commit}; wait for its deployment or pin the served commit`,
-		);
-	}
-	const list = Array.isArray(manifest.files)
-		? manifest.files
-		: Object.keys(manifest.files);
 	const files = new Map<string, Uint8Array>();
 	for (const file of list) {
 		if (file.includes("..") || file.startsWith("/")) {
@@ -156,15 +165,20 @@ async function fromPages(
 			throw new Error(`${name}: ${file}: HTTP ${got.status}`);
 		}
 		const bytes = new Uint8Array(await got.arrayBuffer());
-		const expected = Array.isArray(manifest.files)
-			? undefined
-			: manifest.files[file];
-		if (expected && expected !== sha256(bytes)) {
-			throw new Error(`${name}: ${file} doesn't match its manifest`);
+		if (expected[file] && expected[file] !== sha256(bytes)) {
+			throw new Error(`${name}: ${file} doesn't match its published SHA-256`);
 		}
 		files.set(file, bytes);
 	}
-	return { files, commit: manifest.commit, version: manifest.version };
+	// the bundle names the commit it was built from (its `version` export)
+	const entry = new TextDecoder().decode(files.get(tool.entry));
+	served ??= /["'`]([0-9a-f]{40})["'`]/.exec(entry)?.[1];
+	if (commit && !(served ?? "").startsWith(commit) && !entry.includes(commit)) {
+		throw new Error(
+			`${name}: the site serves ${served ?? "an unknown commit"}, not ${commit}; wait for its deployment or pin the served commit`,
+		);
+	}
+	return { files, commit: commit && entry.includes(commit) ? commit : (served ?? "unknown") };
 }
 
 async function main() {
@@ -177,7 +191,7 @@ async function main() {
 		process.exit(problems.length ? 1 : 0);
 	}
 	const fromIndex = args.indexOf("--from");
-	const from = fromIndex >= 0 ? args[fromIndex + 1] : "local";
+	const from = fromIndex >= 0 ? args[fromIndex + 1] : "pages";
 	const commitIndex = args.indexOf("--commit");
 	const commit = commitIndex >= 0 ? args[commitIndex + 1] : undefined;
 	const named = args.filter(

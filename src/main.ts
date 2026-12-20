@@ -884,6 +884,9 @@ function bookMetaLine(meta: BookMeta | undefined): string {
 	return parts.join(" · ");
 }
 
+const omittedWhat = (what: string) =>
+	({ article: "The linked article", page: "A page", images: "Pictures" })[what] ?? what.charAt(0).toUpperCase() + what.slice(1);
+
 function showResult(books: Book[]) {
 	const box = $("result");
 	box.hidden = false;
@@ -896,7 +899,7 @@ function showResult(books: Book[]) {
 			omitted.length === 1 ? "One part couldn't be included:" : `${omitted.length} parts couldn't be included:`;
 		$("omitted-list").replaceChildren(
 			...omitted.map((item) =>
-				el("li", {}, `${item.what} (${siteOf(item.url)}): ${item.why}`),
+				el("li", {}, `${omittedWhat(item.what)} (${siteOf(item.url)}): ${item.why}`),
 			),
 		);
 	}
@@ -1473,7 +1476,7 @@ function render() {
 	const keyed = p === "openrouter" || p === "openai";
 	$("key-box").hidden = !keyed;
 	$("base-url-row").hidden = p !== "compatible";
-	model.placeholder = p === "openrouter" ? "default (e.g. a provider/model name)" : p === "compatible" ? "e.g. qwen3:8b" : "default";
+	model.placeholder = p === "openrouter" ? "openai/gpt-6-luna (default)" : p === "openai" ? "gpt-6-luna (default)" : "e.g. qwen3:8b";
 	if (keyed) {
 		const status = keyStatus(p);
 		$("key-ready").hidden = !status;

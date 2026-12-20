@@ -208,6 +208,7 @@ for (const size of sizes) {
 				await page.reload();
 				await page.waitForSelector("#book-list li.book");
 				assert.equal(await page.locator("#book-list li.book").count(), 1);
+				await page.locator("#books").scrollIntoViewIfNeeded();
 				await shot(page, `${size}-d-books`);
 				// backup out
 				const [file] = await Promise.all([page.waitForEvent("download"), page.click("#export")]);

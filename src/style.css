@@ -145,6 +145,7 @@ input.tiny { width: 72px; }
 .small-drop.chosen-file strong::before { content: "✓ "; color: var(--accent); }
 .chapters summary { cursor: pointer; font-size: 14px; color: var(--accent); }
 .chapters ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.chapters input { accent-color: var(--accent); }
 .chapters li label { display: flex; gap: 8px; padding: 6px 10px; font-size: 14px; border-top: 1px solid var(--line); cursor: pointer; }
 .chapters li:first-child label { border-top: 0; }
 .chapters li small { color: var(--muted); margin-left: auto; white-space: nowrap; }
@@ -236,7 +237,7 @@ dialog li { margin: 4px 0; }
 
 /* the reader */
 .reader { position: fixed; inset: 0; z-index: 50; background: var(--bg); display: flex; flex-direction: column; }
-.reader-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); background: var(--panel); }
+.reader-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); background: var(--panel); }
 .reader-title { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader iframe { flex: 1; border: 0; width: 100%; background: var(--bg); }
 

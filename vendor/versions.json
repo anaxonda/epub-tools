@@ -2,12 +2,11 @@
 	"tools": {
 		"bitextual": {
 			"repo": "anaxonda/bitextual-epub",
-			"commit": "a5ca9383f9357d256d01157b8b9566cffbe23bf1+local-changes",
-			"source": "local build (../bilingual/bt-bundle/packages/web/dist/lib)",
-			"updated": "2026-12-20T21:51:26.445Z",
+			"commit": "7d80538bc0724888e7c993b122611ddf297508cb",
+			"source": "https://anaxonda.github.io/bitextual-epub/lib/",
+			"updated": "2026-12-20T22:08:01.204Z",
 			"files": {
-				"bitextual.js": "c4401b5c5ef0b58806b1589e96a890fcc7a74bd8ff52c089322cd56f8f4a857c",
-				"bitextual.js.LEGAL.txt": "c8a27631e3d7418c3087e9b25057b58a30c6c56336f979b6b4880cab99a9fe54",
+				"bitextual.js": "59f56f36b2599d8082732653aeef5edee78d10785c5b03ea86b6c3eed74d5039",
 				"dictionaries/deu-eng.dic": "2cceb89e506e58c3cbb086f8410e4579b9215dbd0cbe91037333a16eb2821ab9",
 				"dictionaries/deu-spa.dic": "ad2ceb094d5b74a1496f68b29cdcc4e41fc125ff4bb8638785d4cfa7852e969c",
 				"dictionaries/eng-deu.dic": "15859d8e79f2e01b24806946f7f6c92ac6c1bfff18fc40931793636c864de961",
@@ -27,12 +26,12 @@
 		},
 		"dala": {
 			"repo": "anaxonda/dala",
-			"commit": "3208c4c77b264d9d7499d6be016a5b9fda2270ee",
-			"source": "local build (../dala-browser/web/build/site/lib)",
-			"updated": "2026-12-20T21:51:26.563Z",
+			"commit": "bfd90e3fde63c2ea880c958a5dbf59edfacf1acc",
+			"source": "https://anaxonda.github.io/dala/lib/",
+			"updated": "2026-12-20T22:08:01.675Z",
 			"files": {
 				"capture.js": "3781713bf840ae4903be762fe811d898e4de717023df8168ef1b507c588b3fad",
-				"dala.js": "79b4048ba6323fc8e389721829a7b419f6271f7a74ce6a398735c960d6c07c36"
+				"dala.js": "68bdef0c574a79ad7f32dc022ff40b3487591df98432e43ea785d483aee6995d"
 			}
 		}
 	}
