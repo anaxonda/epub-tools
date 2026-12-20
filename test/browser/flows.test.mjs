@@ -220,16 +220,18 @@ for (const size of sizes) {
 				await page.locator("#books").scrollIntoViewIfNeeded();
 				await shot(page, `${size}-d-books`);
 				// backup out
+				assert.equal(await page.locator("#export").textContent(), "Save all books to a file");
+				assert.match(await page.locator("#books .books-foot").textContent(), /Restore books from a file/);
 				const [file] = await Promise.all([page.waitForEvent("download"), page.click("#export")]);
 				const backup = await readFile(await file.path());
 				assert.ok(unzip(backup).size > 0, "backup is a zip");
 				// delete, then the backup brings it back
-				page.once("dialog", (dialog) => dialog.accept());
 				await page.click('#book-list li.book button:has-text("Delete")');
 				await page.waitForSelector("#book-list li.book", { state: "detached" });
 				await page.setInputFiles("#import", { name: "My books.zip", mimeType: "application/zip", buffer: backup });
 				await page.waitForSelector("#book-list li.book");
 				assert.match(await page.locator("#book-list").textContent(), /A tiny book/);
+				assert.match(await page.locator("#books-message").textContent(), /Restored 1 book from the file/);
 				// saving off: the saved book is let go, nothing new is kept
 				await page.click("#open-settings");
 				page.once("dialog", (dialog) => dialog.accept());

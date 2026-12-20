@@ -1,0 +1,423 @@
+// Sites that block other websites: the status line under the links (the
+// extension found, the bookmarklet remembered, or how to set one up), the
+// advice on a blocked link, and "Check it works". Same rules as flows: no
+// live network, no page errors, no CSP violations.
+
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
+import { ITEM, item } from "./hn.mjs";
+
+const TINY = new URL("../fixtures/tiny.epub", import.meta.url).pathname;
+const SHOTS = process.env.SHOTS !== "0";
+const BLOCKED = "https://blocked.example.com/2026/a-long-essay";
+const HN = `https://news.ycombinator.com/item?id=${ITEM}`;
+const UA = {
+	iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+	chrome: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+};
+const PAGE = (title) => `<!DOCTYPE html><html><head><title>${title}</title></head><body><article><h1>${title}</h1><p>${"Some words of the article. ".repeat(40)}</p></article></body></html>`;
+
+let server;
+let url;
+let browser;
+before(async () => {
+	({ server, url } = await startServer());
+	browser = await launch();
+});
+after(async () => {
+	await browser?.close();
+	server?.close();
+});
+
+/**
+ * No live network: the HN API answers from the recording; the article pages
+ * answer only when visited as a page (a fetch from the site is refused, as a
+ * site that blocks other websites does); everything else is refused.
+ */
+async function offline(context, calls, problems) {
+	await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, async (route) => {
+		const request = route.request();
+		const target = request.url();
+		calls.push(`${request.method()} ${target}`);
+		if (target === `https://hn.algolia.com/api/v1/items/${ITEM}`) {
+			return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(item) });
+		}
+		if (request.isNavigationRequest() && /^https:\/\/(blocked\.example\.com|example\.com)\//.test(target)) {
+			return route.fulfill({ status: 200, contentType: "text/html", body: PAGE(target.includes("example.com/") && !target.includes("blocked") ? "Example Domain" : "A blocked essay") });
+		}
+		return route.abort("failed");
+	});
+	// every epub-tools tab (the bookmarklet opens new ones) is watched
+	const seen = new WeakSet();
+	context.on("page", (page) => {
+		if (seen.has(page)) return;
+		seen.add(page);
+		page.on("pageerror", (error) => {
+			if (page.url().startsWith(url)) problems.push(`pageerror: ${error.message}`);
+		});
+		page.on("console", (msg) => {
+			if (page.url().startsWith(url) && /Content.Security.Policy|CSP violation|Refused to|Uncaught|TypeError|ReferenceError|SyntaxError/i.test(msg.text())) {
+				problems.push(`console ${msg.type()}: ${msg.text()}`);
+			}
+		});
+	});
+	await context.addInitScript(() => {
+		document.addEventListener("securitypolicyviolation", (e) => {
+			console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
+		});
+	});
+}
+
+async function fresh(size, options = {}) {
+	const calls = [];
+	const extraProblems = [];
+	const opened = await open(browser, url, size, { ...options, beforeGoto: (context) => offline(context, calls, extraProblems) });
+	const problems = opened.problems;
+	return { ...opened, calls, problems, all: () => [...problems, ...extraProblems] };
+}
+
+async function shot(page, name) {
+	if (SHOTS) {
+		await page.screenshot({ path: join(out, `${browserName}-${name}.png`), caret: "initial" });
+	}
+}
+
+function clean(all, calls) {
+	// WebKit's screenshots add an inline style of Playwright's own
+	const problems = all().filter((p) => !/style-src-elem inline|Refused to apply a stylesheet because its hash/.test(p));
+	assert.deepEqual(problems, [], "page errors or CSP violations");
+	assert.equal(calls.filter((c) => /translate\.googleapis\.com/.test(c)).length, 0, "Google was called");
+}
+
+async function paste(page, links) {
+	await page.fill("#links", links.join("\n"));
+	await page.press("#links", "Enter");
+	await page.waitForFunction(() => document.querySelectorAll("#queue li.busy").length === 0 && document.querySelectorAll("#queue li").length > 0, null, { timeout: 30_000 });
+}
+
+/** What dala's bookmarklet does on `opener`: opens epub-tools and hands it the page. */
+async function bookmarklet(context, opener) {
+	const [popup] = await Promise.all([
+		context.waitForEvent("page"),
+		opener.evaluate((shell) => {
+			const id = `test-${Math.random().toString(36).slice(2)}`;
+			window.__received = false;
+			addEventListener("message", (event) => {
+				if (event.data?.ready === id) {
+					event.source.postMessage({ id, page: { url: location.href, html: document.documentElement.outerHTML } }, "*");
+				}
+				if (event.data?.received === id) {
+					window.__received = true;
+				}
+			});
+			window.open(`${shell}?__dala_receive=${id}`);
+		}, url),
+	]);
+	await opener.waitForFunction(() => window.__received === true, null, { timeout: 20_000 });
+	return popup;
+}
+
+const accessText = (page) => page.locator("#access").textContent();
+
+for (const size of sizes) {
+	describe(`${browserName} ${size} · blocked sites`, () => {
+		test("the extension, found by its page mark or by answering the ping → ✓ connected", async () => {
+			const ways = {
+				mark: () => {
+					document.addEventListener("DOMContentLoaded", () => {
+						document.documentElement.dataset.dalaExtension = "2.1.0";
+					});
+				},
+				ping: () => {
+					addEventListener("message", (event) => {
+						if (event.source === window && event.data?.type === "dala:ping") {
+							window.postMessage({ type: "dala:pong", version: "2.1.0", capabilities: ["capture"] }, location.origin);
+						}
+					});
+				},
+			};
+			for (const [name, init] of Object.entries(ways)) {
+				const { context, page, all, calls } = await fresh(size, { init });
+				try {
+					await paste(page, [HN, BLOCKED]);
+					await page.waitForFunction(() => /Extension connected/.test(document.querySelector("#access")?.textContent ?? ""));
+					assert.match(await accessText(page), /✓.*Extension connected — any site works, including ones you're logged into\./);
+					assert.equal(await page.locator("#access-setup").isHidden(), true);
+					const blocked = page.locator("#queue li.warn");
+					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Open it and use the extension\./);
+					await page.click("#open-settings");
+					assert.match(await page.locator("#extension-status").textContent(), /Connected in this browser \(version 2\.1\.0\)/);
+					if (name === "mark") await shot(page, `${size}-x-extension-settings`);
+					await page.keyboard.press("Escape");
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			}
+		});
+
+		test("neither: ⚠ how to set one up, for this device; a blocked link says open it and tap the bookmarklet", async () => {
+			for (const device of ["chrome", "iphone"]) {
+				const { context, page, all, calls } = await fresh(size, { userAgent: UA[device] });
+				try {
+					await page.waitForTimeout(1500); // the extension check has had its chance
+					await paste(page, [HN, BLOCKED]);
+					await page.waitForSelector("#queue li.ok");
+					const line = await accessText(page);
+					assert.match(line, /⚠\s*Most news sites and blogs block other websites from reading them\./);
+					if (device === "chrome") {
+						assert.match(line, /set up the extension or the bookmarklet \(30 seconds\)/);
+					} else {
+						assert.match(line, /set up the bookmarklet \(30 seconds\)/);
+						assert.doesNotMatch(line, /extension/);
+					}
+					assert.equal(await page.locator("#access").getAttribute("class"), "access warn");
+					const blocked = page.locator("#queue li.warn");
+					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Open it and tap the bookmarklet\./);
+					const link = blocked.locator("a", { hasText: "Open it" });
+					assert.equal(await link.getAttribute("href"), BLOCKED);
+					assert.equal(await link.getAttribute("target"), "_blank");
+					await shot(page, `${size}-x-${device}-neither`);
+					// "Set up" opens Settings at the way for this device
+					await page.click("#access-setup");
+					await page.waitForSelector("#settings[open]");
+					const want = device === "chrome" ? "extension" : "bookmarklet";
+					assert.equal(await page.locator("#ways > .way").first().getAttribute("id"), `way-${want}`);
+					assert.match(await page.locator(`#way-${want} .tag`).textContent(), /Best for this browser/);
+					await page.waitForTimeout(400);
+					assert.equal(await page.locator(`#way-${want}`).isVisible(), true);
+					if (device === "iphone") {
+						assert.equal(await page.locator("#howto-ios").getAttribute("open"), "");
+					}
+					await shot(page, `${size}-x-${device}-setup`);
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			}
+		});
+
+		test("the bookmarklet: a page it brings is added, and it's remembered as used (only with saving on)", async () => {
+			for (const save of [true, false]) {
+				const { context, page, all, calls } = await fresh(size, {
+					init: (on) => {
+						if (!on && !sessionStorage.getItem("set")) {
+							localStorage.setItem("epub-tools:save", "off");
+							sessionStorage.setItem("set", "1");
+						}
+					},
+					initArg: save,
+				});
+				try {
+					const article = await context.newPage();
+					await article.goto(BLOCKED);
+					const tab = await bookmarklet(context, article);
+					await tab.waitForSelector("#queue li.ok", { timeout: 20_000 });
+					assert.match(await tab.locator("#queue li.ok").textContent(), /A blocked essay/);
+					await tab.waitForFunction(() => /Bookmarklet set up/.test(document.querySelector("#access")?.textContent ?? ""));
+					assert.match(await accessText(tab), /✓.*Bookmarklet set up \(used just now\) — open an article and tap it to add it here\./);
+					if (save) await shot(tab, `${size}-x-bookmarklet-used`);
+					const stored = await tab.evaluate(() => localStorage.getItem("epub-tools:bookmarklet"));
+					// the first tab heard about it too
+					await paste(page, [HN]);
+					await page.waitForFunction(() => /Bookmarklet set up/.test(document.querySelector("#access")?.textContent ?? ""));
+					// a tab opened later knows only if it was saved
+					const later = await context.newPage();
+					await later.goto(url);
+					await paste(later, [HN]);
+					await later.waitForTimeout(300);
+					if (save) {
+						assert.ok(stored && typeof JSON.parse(stored).at === "number", "saved in this browser");
+						assert.match(await accessText(later), /Bookmarklet set up \(used just now\)/);
+					} else {
+						assert.equal(stored, null, "nothing saved with saving off");
+						assert.match(await accessText(later), /⚠/);
+					}
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			}
+		});
+
+		test("“Check it works”: the test page arrives, ✓ in both tabs, and it isn't added", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				await page.click("#open-settings");
+				await page.locator("#way-bookmarklet").scrollIntoViewIfNeeded();
+				const [testPage] = await Promise.all([context.waitForEvent("page"), page.click("#check-bookmarklet")]);
+				await testPage.waitForLoadState();
+				assert.equal(testPage.url(), "https://example.com/");
+				assert.match(await page.locator("#check-status").textContent(), /tap the bookmarklet/);
+				const tab = await bookmarklet(context, testPage);
+				await tab.waitForFunction(() => /Bookmarklet works/.test(document.querySelector("#toast")?.textContent ?? ""));
+				assert.equal(await tab.locator("#queue").isHidden(), true, "the test page isn't queued");
+				assert.match(await accessText(tab), /✓.*Bookmarklet set up \(used just now\)/);
+				await page.waitForFunction(() => /✓ Bookmarklet works/.test(document.querySelector("#check-status")?.textContent ?? ""));
+				assert.match(await page.locator("#bookmarklet-status").textContent(), /Set up · used just now/);
+				await shot(page, `${size}-x-check-ok`);
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("the ⓘ notes on the kinds of file open and close (tap, keyboard, Escape, ✕), and don't open the file picker", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				let picker = 0;
+				page.on("filechooser", () => picker++);
+				const notes = {
+					"info-bilingual": /translation built in[\s\S]*Madame Bovary/,
+					"info-reader": /web page from this site's reader[\s\S]*Download → Web page/,
+					"info-backup": /Save all books to a file[\s\S]*another device/,
+				};
+				for (const [id, text] of Object.entries(notes)) {
+					const button = page.locator(`.info[popovertarget="${id}"]`);
+					const pop = page.locator(`#${id}`);
+					await button.click();
+					await page.waitForSelector(`#${id}:popover-open`);
+					assert.match(await pop.textContent(), text);
+					assert.equal(await button.getAttribute("aria-expanded"), "true");
+					const box = await pop.boundingBox();
+					const view = page.viewportSize();
+					assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, `${id} on screen`);
+					if (id === "info-reader") await shot(page, `${size}-x-info`);
+					await page.keyboard.press("Escape");
+					await page.waitForSelector(`#${id}:not(:popover-open)`, { state: "attached" });
+					assert.equal(await pop.isHidden(), true);
+					// the keyboard opens it; its ✕ closes it
+					await button.focus();
+					await page.keyboard.press("Enter");
+					await page.waitForSelector(`#${id}:popover-open`);
+					await pop.locator("button[aria-label=Close]").click();
+					assert.equal(await pop.isHidden(), true);
+					assert.equal(await button.getAttribute("aria-expanded"), "false");
+				}
+				assert.equal(picker, 0, "the file picker stayed shut");
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("an EPUB only: no status line (and the examples are linked)", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				const example = page.locator(".examples a", { hasText: "Candide" });
+				assert.equal(await example.getAttribute("href"), "https://anaxonda.github.io/bitextual-epub/examples/candide.html");
+				assert.match(await page.locator(".examples").textContent(), /See an example:\s*Candide, French with the published English translation/);
+				if (size === "desktop") {
+					const box = await page.locator(".examples").boundingBox();
+					assert.ok(box.height < 30, "one line on desktop");
+				}
+				await page.waitForTimeout(1500);
+				assert.equal(await page.locator("#access").isHidden(), true);
+				await page.setInputFiles("#file", TINY);
+				await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
+				assert.equal(await page.locator("#access").isHidden(), true);
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+	});
+
+	describe(`${browserName} ${size} · storage`, () => {
+		const kb = (text) => {
+			const m = /([\d.]+) (KB|MB)/.exec(text);
+			return m ? Number(m[1]) * (m[2] === "MB" ? 1024 : 1) : Number.NaN;
+		};
+		async function makeTiny(page) {
+			await page.setInputFiles("#file", TINY);
+			await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
+			await page.click("#make");
+			await page.waitForSelector("#result:not([hidden])", { timeout: 60_000 });
+		}
+		for (const estimate of [true, false]) {
+			test(`the books' size: on each card and in all, after adding and deleting${estimate ? "" : " (no storage estimate, not persisted)"}`, async () => {
+				const { context, page, all, calls } = await fresh(size, {
+					init: (keep) => {
+						if (!keep) {
+							Object.defineProperty(StorageManager.prototype, "estimate", { configurable: true, value: undefined });
+						}
+						Object.defineProperty(StorageManager.prototype, "persisted", { configurable: true, value: async () => keep });
+					},
+					initArg: estimate,
+				});
+				try {
+					assert.equal(await page.locator("#books-storage").isHidden(), true, "no line without books");
+					await makeTiny(page);
+					await page.waitForFunction(() => /^1 book · /.test(document.querySelector("#books-storage")?.textContent ?? ""));
+					const one = await page.locator("#books-storage").textContent();
+					const card = await page.locator("#book-list li.book .book-meta").first().textContent();
+					assert.match(card, /\d+ KB/);
+					assert.equal(kb(card), kb(one), "one book: the card and the total agree");
+					if (estimate) {
+						assert.match(one, /in this browser \(of about [\d.]+ (MB|GB) available\)$/);
+						assert.equal(await page.locator("#books-risk").isHidden(), true, "persisted: no warning");
+					} else {
+						assert.match(one, /in this browser$/);
+						assert.match(await page.locator("#books-risk").textContent(), /The browser may clear these if space runs low — save them to a file to keep a copy\./);
+						const [file] = await Promise.all([page.waitForEvent("download"), page.click("#risk-export")]);
+						assert.match(file.suggestedFilename(), /\.zip$/);
+					}
+					await page.locator("#books").scrollIntoViewIfNeeded();
+					await shot(page, `${size}-x-storage${estimate ? "" : "-risk"}`);
+					// a second book: the total grows; deleting it, back to one
+					await page.click("#chosen-clear");
+					await makeTiny(page);
+					await page.waitForFunction(() => /^2 books · /.test(document.querySelector("#books-storage")?.textContent ?? ""));
+					const two = await page.locator("#books-storage").textContent();
+					assert.ok(kb(two) > kb(one), `${two} > ${one}`);
+					await page.locator('#book-list li.book button:has-text("Delete")').first().click();
+					await page.waitForFunction(() => /^1 book · /.test(document.querySelector("#books-storage")?.textContent ?? ""));
+					assert.equal(kb(await page.locator("#books-storage").textContent()), kb(one));
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			});
+		}
+
+		test("Delete, then Undo: the book, its original and its place come back (and stay after a reload); without Undo it's gone", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				await makeTiny(page);
+				await page.waitForSelector("#book-list li.book");
+				const id = await page.locator("#book-list li.book").getAttribute("data-id");
+				await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({ percent: 40, chapter: "One" })), `bt:lib:${id}:where`);
+				await page.reload();
+				await page.waitForSelector("#book-list li.book");
+				assert.match(await page.locator("#book-list li.book").textContent(), /40% read/);
+				const total = await page.locator("#books-storage").textContent();
+				await page.click('#book-list li.book button:has-text("Delete")');
+				await page.waitForSelector("#book-list li.book", { state: "detached" });
+				assert.equal(await page.locator("#books-storage").isHidden(), true);
+				await page.waitForSelector("#toast:not([hidden])");
+				assert.match(await page.locator("#toast").textContent(), /Deleted ‘A tiny book’ · Undo/);
+				await shot(page, `${size}-x-undo`);
+				await page.click('#toast button:has-text("Undo")');
+				await page.waitForSelector("#book-list li.book");
+				await page.waitForFunction((t) => document.querySelector("#books-storage")?.textContent === t, total);
+				await page.reload();
+				await page.waitForSelector("#book-list li.book");
+				assert.equal(await page.locator("#book-list li.book").getAttribute("data-id"), id);
+				assert.match(await page.locator("#book-list li.book").textContent(), /40% read/);
+				// no Undo this time
+				await page.click('#book-list li.book button:has-text("Delete")');
+				await page.waitForSelector("#toast:not([hidden])");
+				await page.waitForSelector("#toast", { state: "hidden", timeout: 12_000 });
+				await page.reload();
+				await page.waitForTimeout(800);
+				assert.equal(await page.locator("#book-list li.book").count(), 0);
+				assert.equal(await page.evaluate((key) => localStorage.getItem(key), `bt:lib:${id}:where`), null);
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+	});
+}

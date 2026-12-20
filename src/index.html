@@ -23,6 +23,10 @@
 
 <main>
 <p class="lede">Turn a book or a few web pages into an EPUB: read it here, add a translation, send it to your e-reader. It all happens in this browser; nothing is uploaded.</p>
+<ul class="examples" aria-label="Examples">
+	<li><span>See an example:</span></li>
+	<li><a href="https://anaxonda.github.io/bitextual-epub/examples/candide.html" target="_blank" rel="noopener" id="example-candide"><i>Candide</i>, French with the published English translation</a></li>
+</ul>
 
 <section class="step" id="step-input" aria-labelledby="step-input-title">
 	<h2 id="step-input-title"><span class="num">1</span>What do you want to read?</h2>
@@ -30,8 +34,8 @@
 		<label class="drop-file">
 			<input type="file" id="file" accept=".epub,.html,.htm,.zip,application/epub+zip,text/html,application/zip">
 			<strong>Drop a file here, or choose one</strong>
-			<small>An EPUB (plain or bilingual), a reader page (.html) or a My books backup (.zip)</small>
 		</label>
+		<p class="kinds">An EPUB, plain or bilingual<button type="button" class="info" popovertarget="info-bilingual" aria-label="What's a bilingual EPUB?">i</button>, a reader page (.html)<button type="button" class="info" popovertarget="info-reader" aria-label="What's a reader page?">i</button> or a My books backup (.zip)<button type="button" class="info" popovertarget="info-backup" aria-label="What's a My books backup?">i</button></p>
 		<div class="or"><span>or paste links</span></div>
 		<textarea id="links" rows="2" placeholder="https://… one or more links to articles, posts or discussions" aria-label="Links to web pages" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
 		<div class="links-actions"><button type="button" class="secondary small" id="add-links" hidden>Add</button></div>
@@ -42,6 +46,7 @@
 	</div>
 	<ul id="queue" class="queue" aria-label="Pages to put in the book" hidden></ul>
 	<p id="summary" class="summary" role="status" aria-live="polite"></p>
+	<p id="access" class="access" hidden><span class="mark" id="access-mark" aria-hidden="true"></span><span><span id="access-text"></span> <button type="button" class="link" id="access-setup" hidden>Set up</button></span></p>
 	<p id="input-error" class="error" role="alert" hidden></p>
 </section>
 
@@ -166,9 +171,11 @@
 	<ul id="book-list" class="book-list"></ul>
 	<p id="books-empty" class="hint">Books you make appear here.</p>
 	<p id="books-message" class="hint" role="status" aria-live="polite"></p>
+	<p id="books-storage" class="hint small storage" hidden></p>
+	<p id="books-risk" class="hint small storage" hidden>The browser may clear these if space runs low — <button type="button" class="link" id="risk-export">save them to a file</button> to keep a copy.</p>
 	<div class="books-foot">
-		<button type="button" class="link" id="export" hidden>Download all</button>
-		<label class="link file-link">Open backup<input type="file" id="import" accept=".zip,application/zip"></label>
+		<button type="button" class="link" id="export" hidden>Save all books to a file</button>
+		<label class="link file-link">Restore books from a file<input type="file" id="import" accept=".zip,application/zip"></label>
 	</div>
 </section>
 </main>
@@ -198,21 +205,34 @@
 	<label class="check small"><input type="checkbox" id="remember-settings"> Remember keys I add on this device</label>
 
 	<h3>Save pages from any site</h3>
-	<p class="hint">Some sites don't let other pages read them. On those, use the bookmarklet (a bookmark that sends the page you're on here) or the browser extension.</p>
-	<p><a id="bookmarklet" class="bookmarklet" href="#">Add to epub-tools</a> <span class="hint small" id="drag-hint">← drag this to your bookmarks bar</span></p>
-	<details class="howto"><summary>On iPhone or iPad</summary><ol>
-		<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
-		<li>Bookmark any page (Share → Add Bookmark), name it “Add to epub-tools”.</li>
-		<li>Edit that bookmark (Bookmarks → Edit), and replace its address with the code.</li>
-		<li>On a page you want, open Bookmarks and tap it.</li>
-	</ol></details>
-	<details class="howto"><summary>On Android</summary><ol>
-		<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
-		<li>Bookmark any page (⋮ → ☆), then edit it: name it “epub-tools”, and paste the code as its address.</li>
-		<li>On a page you want, type “epub-tools” in the address bar and tap the bookmark.</li>
-	</ol></details>
-	<textarea id="bookmarklet-code" class="code" rows="3" readonly aria-label="Bookmarklet code" hidden></textarea>
-	<p><a href="https://github.com/anaxonda/dala#browser-extension" id="extension-link">Get the browser extension</a> <span class="hint small" id="extension-status"></span></p>
+	<p class="hint">Most news sites and blogs block other websites from reading them. To add those, use dala's browser extension or its bookmarklet. Either takes about 30 seconds to set up.</p>
+	<div class="ways" id="ways">
+	<div class="way" id="way-extension">
+		<h4>Browser extension <span class="tag" id="extension-tag"></span></h4>
+		<p class="hint">Any site works, including ones you're logged into. For Chrome, Edge, Brave and Firefox on a computer, and Firefox on Android.</p>
+		<p class="way-status" id="extension-status" hidden></p>
+		<p><a href="https://github.com/anaxonda/dala#browser-extension" id="extension-link" target="_blank" rel="noopener">Get the extension</a></p>
+	</div>
+	<div class="way" id="way-bookmarklet">
+		<h4>Bookmarklet <span class="tag" id="bookmarklet-tag"></span></h4>
+		<p class="hint">A bookmark that sends the page you're on here. Works in any browser, also on iPhone, iPad and Android.</p>
+		<p class="way-status" id="bookmarklet-status" hidden></p>
+		<p><a id="bookmarklet" class="bookmarklet" href="#">Add to epub-tools</a> <span class="hint small" id="drag-hint">← drag this to your bookmarks bar</span></p>
+		<details class="howto" id="howto-ios"><summary>On iPhone or iPad</summary><ol>
+			<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
+			<li>Bookmark any page (Share → Add Bookmark), name it “Add to epub-tools”.</li>
+			<li>Edit that bookmark (Bookmarks → Edit), and replace its address with the code.</li>
+			<li>On a page you want, open Bookmarks and tap it.</li>
+		</ol></details>
+		<details class="howto" id="howto-android"><summary>On Android</summary><ol>
+			<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
+			<li>Bookmark any page (⋮ → ☆), then edit it: name it “epub-tools”, and paste the code as its address.</li>
+			<li>On a page you want, type “epub-tools” in the address bar and tap the bookmark.</li>
+		</ol></details>
+		<textarea id="bookmarklet-code" class="code" rows="3" readonly aria-label="Bookmarklet code" hidden></textarea>
+		<div class="check-row"><button type="button" class="secondary small" id="check-bookmarklet">Check it works</button> <span class="hint small" id="check-status" role="status"></span></div>
+	</div>
+	</div>
 
 	<h3>Privacy</h3>
 	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites. Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
@@ -250,6 +270,25 @@
 		<span id="reader-title" class="reader-title"></span>
 	</div>
 	<iframe id="reader-frame" title="Reader"></iframe>
+</div>
+
+<div id="info-bilingual" class="info-pop" popover aria-labelledby="info-bilingual-title">
+	<b id="info-bilingual-title">Bilingual EPUB</b>
+	<p>A book with its translation built in, made here or with bitextual-epub.</p>
+	<p class="eg">Example: Madame Bovary in French, with the English under each paragraph or in popup notes.</p>
+	<button type="button" class="icon-button" popovertarget="info-bilingual" popovertargetaction="hide" aria-label="Close">✕</button>
+</div>
+<div id="info-reader" class="info-pop" popover aria-labelledby="info-reader-title">
+	<b id="info-reader-title">Reader page (.html)</b>
+	<p>A book saved as a web page from this site's reader.</p>
+	<p class="eg">Example: a book you saved with Download → Web page. Opening it here brings it back into My books.</p>
+	<button type="button" class="icon-button" popovertarget="info-reader" popovertargetaction="hide" aria-label="Close">✕</button>
+</div>
+<div id="info-backup" class="info-pop" popover aria-labelledby="info-backup-title">
+	<b id="info-backup-title">My books backup (.zip)</b>
+	<p>The file that “Save all books to a file” in My books makes.</p>
+	<p class="eg">Use it to move your books to another device or browser: open it here, or with “Restore books from a file”.</p>
+	<button type="button" class="icon-button" popovertarget="info-backup" popovertargetaction="hide" aria-label="Close">✕</button>
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>

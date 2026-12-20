@@ -165,6 +165,10 @@ export function fileKind(name: string, head: Uint8Array): FileKind {
 }
 
 export function formatSize(bytes: number): string {
+	if (bytes >= 1024 ** 3) {
+		const gb = bytes / 1024 ** 3;
+		return `${gb < 10 ? gb.toFixed(1).replace(/\.0$/, "") : Math.round(gb)} GB`;
+	}
 	if (bytes < 1024 * 1024) {
 		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 	}
@@ -222,4 +226,70 @@ export function captureSummary(capture: Capture): { title?: string; comments?: n
 	const og = /<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)/i.exec(html)?.[1];
 	const title = og ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1];
 	return { title: title ? unescape(title).replace(/\s+/g, " ").trim() || undefined : undefined };
+}
+
+/** Which way in suits this browser for sites that block other websites. */
+export type Way = "extension" | "bookmarklet";
+/**
+ * The extension where it installs (desktop Chrome, Edge, Brave, Firefox, and
+ * Firefox on Android); the bookmarklet on iPhone and iPad, in Safari and in
+ * Chrome on Android.
+ */
+export function recommendedWay(userAgent: string, touchPoints = 0): Way {
+	const ua = userAgent;
+	// iPadOS reports itself as a Mac, with touch
+	if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1)) {
+		return "bookmarklet";
+	}
+	if (/Android/.test(ua)) {
+		return /Firefox\//.test(ua) ? "extension" : "bookmarklet";
+	}
+	if (/Firefox\/|Edg\/|Chrome\/|Chromium\//.test(ua)) {
+		return "extension";
+	}
+	return "bookmarklet";
+}
+
+/** "just now", "today", "yesterday", "3 days ago", "2 weeks ago", "5 months ago". */
+export function usedAgo(then: number, now = Date.now()): string {
+	if (now - then < 60_000) {
+		return "just now";
+	}
+	const day = (t: number) => {
+		const d = new Date(t);
+		return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
+	};
+	const days = day(now) - day(then);
+	if (days <= 0) {
+		return "today";
+	}
+	if (days === 1) {
+		return "yesterday";
+	}
+	if (days < 14) {
+		return `${days} days ago`;
+	}
+	if (days < 60) {
+		return `${Math.floor(days / 7)} weeks ago`;
+	}
+	if (days < 365) {
+		return `${Math.floor(days / 30)} months ago`;
+	}
+	return "over a year ago";
+}
+
+/**
+ * The page "Check it works" opens. dala's own test page, once published:
+ * https://anaxonda.github.io/dala/lib/bookmarklet-test.html
+ */
+export const CHECK_PAGE = "https://example.com/";
+const CHECK_PAGES = ["https://anaxonda.github.io/dala/lib/bookmarklet-test.html", CHECK_PAGE];
+/** Is this a page only used to check the bookmarklet (so not one to read)? */
+export function isCheckPage(url: string): boolean {
+	try {
+		const u = new URL(url);
+		return CHECK_PAGES.includes(`${u.origin}${u.pathname}`);
+	} catch {
+		return false;
+	}
 }

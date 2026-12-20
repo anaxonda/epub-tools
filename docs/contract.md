@@ -27,7 +27,7 @@ epub-tools is a thin website. It holds no engine code: it loads small, separate 
 - `library`: the saved-books store (IndexedDB, optional): `list()`, `get(id)`, `put({ id?, title, master, original?, meta })`, `remove(id)`, `exportAll()` → zip, `importAll(zip)`; reading positions are kept by the reader under the book id.
 
 ## dala.js (sketch)
-- `bookmarklet(siteUrl)` → the bookmarklet source for a given shell address; `receive(onPage)` to accept hand-offs (the shell registers it); `extensionPresent()`.
+- `bookmarklet(siteUrl)` → the bookmarklet source for a given shell address; `receive(onPage)` to accept hand-offs (the shell registers it; a capture may say `via: "bookmarklet"|"extension"`); `extensionPresent()`; `extensionInfo(timeoutMs)` → `{ version, capabilities } | null` (also answered as a `{type:"dala:ping"}` → `{type:"dala:pong", version, capabilities}` message, and marked as `data-dala-extension` on `<html>`).
 - `capture(url, { fetcher? })` → a capture, or throws `code:"cors"` with the advice text when the page can't be fetched from a web page.
 - `makeEpub(captures, { title?, comments?: "all"|"none"|"only", hnLookup?, archive?, summary?, images?: "full"|"balanced"|"compact"|"none", grayscale?, dates?, forum?, translation?, onProgress, signal })` → EPUB, plus a report of what was left out (`{ epub, omitted: [{ url, what, why }] }`).
 - `printHtml(epub, pageSize)` for PDF through the browser's print dialog.

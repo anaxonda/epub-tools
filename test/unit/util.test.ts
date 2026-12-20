@@ -7,8 +7,12 @@ import {
 	describeQueue,
 	fileBase,
 	fileKind,
+	formatSize,
 	captureSummary,
+	isCheckPage,
 	parseLinks,
+	recommendedWay,
+	usedAgo,
 } from "../../src/util.ts";
 
 test("links: found in any pasted text, each once, trailing punctuation dropped", () => {
@@ -65,4 +69,55 @@ test("capture summary: title and comments from what dala captured", () => {
 test("estimate wording", () => {
 	assert.equal(describeEstimate({ paragraphs: 1200, minutes: 3, dollars: 0.12 }), "1,200 paragraphs · about 3 minutes · about $0.12");
 	assert.equal(describeEstimate({ paragraphs: 10, minutes: 0.2 }), "10 paragraphs · under a minute · free");
+});
+
+test("the way in for blocked sites, by device", () => {
+	const ua = {
+		iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+		ipad: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+		safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+		chromeAndroid: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+		firefoxAndroid: "Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0",
+		chrome: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+		edge: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0",
+		firefox: "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+		chromeIos: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/141.0 Mobile/15E148 Safari/604.1",
+	};
+	assert.equal(recommendedWay(ua.iphone), "bookmarklet");
+	assert.equal(recommendedWay(ua.ipad, 5), "bookmarklet");
+	assert.equal(recommendedWay(ua.safari, 0), "bookmarklet");
+	assert.equal(recommendedWay(ua.chromeAndroid), "bookmarklet");
+	assert.equal(recommendedWay(ua.chromeIos), "bookmarklet");
+	assert.equal(recommendedWay(ua.firefoxAndroid), "extension");
+	assert.equal(recommendedWay(ua.chrome), "extension");
+	assert.equal(recommendedWay(ua.edge), "extension");
+	assert.equal(recommendedWay(ua.firefox), "extension");
+});
+
+test("when the bookmarklet was last used, in words", () => {
+	const now = new Date(2026, 11, 20, 15, 0).getTime();
+	const at = (days: number, hour = 9) => new Date(2026, 11, 20 - days, hour, 0).getTime();
+	assert.equal(usedAgo(now - 20_000, now), "just now");
+	assert.equal(usedAgo(at(0), now), "today");
+	assert.equal(usedAgo(at(1, 23), now), "yesterday");
+	assert.equal(usedAgo(at(3), now), "3 days ago");
+	assert.equal(usedAgo(at(20), now), "2 weeks ago");
+	assert.equal(usedAgo(at(100), now), "3 months ago");
+	assert.equal(usedAgo(at(400), now), "over a year ago");
+});
+
+test("the bookmarklet check pages", () => {
+	assert.equal(isCheckPage("https://example.com/"), true);
+	assert.equal(isCheckPage("https://anaxonda.github.io/dala/lib/bookmarklet-test.html?x=1"), true);
+	assert.equal(isCheckPage("https://example.com/article"), false);
+	assert.equal(isCheckPage("not a url"), false);
+});
+
+test("sizes in plain units", () => {
+	assert.equal(formatSize(700), "1 KB");
+	assert.equal(formatSize(715 * 1024), "715 KB");
+	assert.equal(formatSize(48 * 1024 * 1024), "48.0 MB");
+	assert.equal(formatSize(2 * 1024 ** 3), "2 GB");
+	assert.equal(formatSize(2.5 * 1024 ** 3), "2.5 GB");
+	assert.equal(formatSize(40 * 1024 ** 3), "40 GB");
 });

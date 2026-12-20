@@ -5,6 +5,18 @@
 // worker through tools.ts.
 
 import {
+	bookmarkletUsed,
+	checkPassed,
+	checkState,
+	detectExtension,
+	extensionInfo,
+	noteBookmarklet,
+	onAccessChange,
+	setSaving,
+	startCheck,
+	viaOf,
+} from "./access.ts";
+import {
 	connectOpenRouter,
 	finishOpenRouter,
 	getKey,
@@ -28,6 +40,7 @@ import type {
 } from "./types.ts";
 import {
 	browserLanguage,
+	CHECK_PAGE,
 	captureSummary,
 	describeBook,
 	describeEstimate,
@@ -35,10 +48,14 @@ import {
 	fileBase,
 	fileKind,
 	formatSize,
+	isCheckPage,
 	languageName,
 	parseLinks,
+	recommendedWay,
 	type Row,
 	siteOf,
+	usedAgo,
+	type Way,
 } from "./util.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
@@ -97,14 +114,24 @@ function codeOf(error: unknown): string | undefined {
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function toast(text: string) {
+/** A short note at the bottom; with `action`, a button in it (such as Undo). */
+function toast(text: string, action?: { label: string; run: () => void; ms?: number }) {
 	const box = $("toast");
-	box.textContent = text;
-	box.hidden = false;
 	clearTimeout(toastTimer);
+	box.replaceChildren(text);
+	if (action) {
+		const button = el("button", { type: "button", className: "link", textContent: action.label });
+		button.addEventListener("click", () => {
+			clearTimeout(toastTimer);
+			box.hidden = true;
+			action.run();
+		});
+		box.append(" · ", button);
+	}
+	box.hidden = false;
 	toastTimer = setTimeout(() => {
 		box.hidden = true;
-	}, 3500);
+	}, action?.ms ?? 3500);
 }
 
 function showError(id: string, error: unknown) {
@@ -273,16 +300,25 @@ async function fetchRow(row: Row) {
 		row.status = "ok";
 	} catch (error) {
 		row.status = codeOf(error) === "cors" ? "blocked" : "failed";
-		row.message =
-			row.status === "blocked"
-				? "This site blocks web pages: use the bookmarklet on it, or the extension."
-				: message(error);
+		// a blocked row says what to do in renderQueue
+		row.message = row.status === "blocked" ? undefined : message(error);
 	}
 	render();
 }
 
 /** A page captured by the bookmarklet or the extension. */
-function received(capture: Capture) {
+async function received(capture: Capture) {
+	const check = isCheckPage(capture.url);
+	if (check || (await viaOf(capture)) === "bookmarklet") {
+		noteBookmarklet();
+	}
+	if (check) {
+		// only checking the bookmarklet: not a page to read
+		checkPassed();
+		render();
+		toast("✓ Bookmarklet works");
+		return;
+	}
 	startLinks();
 	const existing = state.rows.find((row) => row.url === capture.url);
 	const about = captureSummary(capture);
@@ -329,7 +365,9 @@ function renderQueue() {
 		});
 		const detail = el("small", {
 			textContent:
-				row.message ??
+				row.status === "blocked"
+					? "This site needs the bookmarklet or extension. "
+					: row.message ??
 				[
 					siteOf(row.url),
 					row.comments ? `${row.comments} comments` : undefined,
@@ -338,6 +376,10 @@ function renderQueue() {
 					.filter(Boolean)
 					.join(" · "),
 		});
+		if (row.status === "blocked") {
+			const open = el("a", { href: row.url, target: "_blank", rel: "noopener", textContent: "Open it" });
+			detail.append(open, extensionInfo() ? " and use the extension." : " and tap the bookmarklet.");
+		}
 		const text = el("div", { className: "t" }, el("b", { textContent: title }), detail);
 		if (row.status === "failed") {
 			const retry = el("button", {
@@ -359,6 +401,76 @@ function renderQueue() {
 		);
 	}
 }
+
+/** The way in for sites that block other websites, for this browser. */
+const way: Way = recommendedWay(navigator.userAgent, navigator.maxTouchPoints ?? 0);
+
+/**
+ * Under the links: whether pages from sites that block other websites can
+ * come in, and how to set that up. Only for links, never for a file.
+ */
+function renderAccess() {
+	const line = $("access");
+	const checkedHere = checkState() === "ok" && !state.input;
+	line.hidden = !((state.input?.kind === "links" && state.rows.length) || checkedHere);
+	if (line.hidden) {
+		return;
+	}
+	const used = bookmarkletUsed();
+	const setup = $("access-setup");
+	let mark = "✓";
+	let text: string;
+	let kind = "ok";
+	if (extensionInfo()) {
+		text = "Extension connected — any site works, including ones you're logged into.";
+	} else if (used !== undefined) {
+		text = `Bookmarklet set up (used ${usedAgo(used)}) — open an article and tap it to add it here.`;
+	} else {
+		mark = "⚠";
+		kind = state.rows.some((row) => row.status === "blocked") ? "warn" : "tip";
+		text = `Most news sites and blogs block other websites from reading them. To add those, set up ${way === "extension" ? "the extension or the bookmarklet" : "the bookmarklet"} (30 seconds).`;
+	}
+	line.className = `access ${kind}`;
+	$("access-mark").textContent = mark;
+	$("access-text").textContent = text;
+	setup.hidden = mark === "✓";
+	setup.dataset.way = way;
+}
+$("access-setup").addEventListener("click", () => openSettings(way));
+
+// the ⓘ notes on the kinds of file: a popover next to its button
+for (const pop of document.querySelectorAll<HTMLElement>(".info-pop")) {
+	const button = document.querySelector<HTMLElement>(`.info[popovertarget="${pop.id}"]`);
+	if (!button) {
+		continue;
+	}
+	if (typeof pop.togglePopover !== "function") {
+		// a browser without popovers: the note as a toast
+		button.addEventListener("click", () => toast([...pop.querySelectorAll("p")].map((p) => p.textContent).join(" ")));
+		continue;
+	}
+	pop.addEventListener("toggle", (event) => {
+		button.setAttribute("aria-expanded", String((event as ToggleEvent).newState === "open"));
+		if ((event as ToggleEvent).newState !== "open") {
+			return;
+		}
+		const at = button.getBoundingClientRect();
+		const width = pop.offsetWidth;
+		const height = pop.offsetHeight;
+		const left = Math.min(Math.max(12, at.left + at.width / 2 - width / 2), innerWidth - width - 12);
+		const below = at.bottom + 8;
+		const top = below + height > innerHeight - 12 && at.top - height - 8 > 12 ? at.top - height - 8 : below;
+		pop.style.left = `${Math.round(left)}px`;
+		pop.style.top = `${Math.round(Math.max(12, top))}px`;
+	});
+	button.setAttribute("aria-expanded", "false");
+}
+// the popover's place is where its button was: a scroll closes it
+addEventListener("scroll", () => {
+	for (const pop of document.querySelectorAll<HTMLElement>(".info-pop:popover-open")) {
+		pop.hidePopover();
+	}
+}, { passive: true });
 
 // ------------------------------------------------------------------ step 2: translate?
 
@@ -1183,6 +1295,17 @@ function readingPosition(entry: BookEntry): { percent: number; text: string } | 
 	return undefined;
 }
 
+/** What the reader keeps for a book in this browser (its place), to put back after an Undo. */
+function keptPositions(id: string): [string, string][] {
+	try {
+		return Object.keys(localStorage)
+			.filter((key) => key.startsWith(`bt:lib:${id}:`))
+			.map((key) => [key, localStorage.getItem(key) ?? ""]);
+	} catch {
+		return [];
+	}
+}
+
 /** Forgets what the reader kept for a book (or, with no id, for every book). */
 function forgetPositions(id?: string) {
 	try {
@@ -1197,8 +1320,10 @@ function forgetPositions(id?: string) {
 async function renderBooks() {
 	const list = $("book-list");
 	let entries: BookEntry[] = [];
+	let sizes: Record<string, number> = {};
 	try {
 		entries = await call<BookEntry[]>("books", "list", [state.save]);
+		sizes = await call<Record<string, number>>("books", "sizes", [state.save]);
 	} catch (error) {
 		$("books-message").textContent = message(error);
 	}
@@ -1238,15 +1363,35 @@ async function renderBooks() {
 			}
 			const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
 			remove.addEventListener("click", async () => {
-				if (!confirm(`Delete “${entry.title}” from My books?`)) {
-					return;
-				}
+				// kept until the Undo is gone: the book, its original and where the reader was
+				const book = await getBook(entry.id).catch(() => undefined);
+				const positions = keptPositions(entry.id);
 				await call("books", "remove", [state.save, entry.id]);
 				forgetPositions(entry.id);
 				void renderBooks();
+				if (!book) {
+					return;
+				}
+				toast(`Deleted ‘${entry.title}’`, {
+					label: "Undo",
+					ms: 8000,
+					run: async () => {
+						try {
+							await call("books", "put", [state.save, { id: book.id, title: book.title, master: book.master, original: book.original, meta: book.meta }]);
+							for (const [key, value] of positions) {
+								localStorage.setItem(key, value);
+							}
+						} catch (error) {
+							toast(message(error));
+						}
+						void renderBooks();
+					},
+				});
 			});
 			actions.append(remove);
-			const info = el("div", { className: "book-info" }, el("strong", { textContent: entry.title }), el("small", { textContent: bookMetaLine(meta) }));
+			const size = sizes[entry.id];
+			const line = [bookMetaLine(meta), size ? formatSize(size) : ""].filter(Boolean).join(" · ");
+			const info = el("div", { className: "book-info" }, el("strong", { textContent: entry.title }), el("small", { className: "book-meta", textContent: line }));
 			const where = readingPosition(entry);
 			if (where) {
 				const bar = el("div", { className: "position", title: where.text }, el("div"));
@@ -1265,7 +1410,39 @@ async function renderBooks() {
 		: "Books you make appear here until you close this tab.";
 	$("books-saved").textContent = state.save ? "Saved in this browser" : "Not saved: closing the tab clears them";
 	$("export").hidden = entries.length === 0;
+	void renderStorage(entries.length, Object.values(sizes).reduce((a, b) => a + b, 0));
 }
+
+/** "2 books · 48 MB in this browser (of about 2 GB available)", and whether the browser may clear them. */
+async function renderStorage(count: number, bytes: number) {
+	const line = $("books-storage");
+	const risk = $("books-risk");
+	line.hidden = count === 0;
+	if (!count) {
+		risk.hidden = true;
+		return;
+	}
+	const books = `${count} book${count === 1 ? "" : "s"} · ${formatSize(bytes)}`;
+	if (!state.save) {
+		line.textContent = `${books}, in this tab only`;
+		risk.hidden = true;
+		return;
+	}
+	let available = "";
+	let persisted = false;
+	try {
+		const estimate = await navigator.storage?.estimate?.();
+		if (estimate?.quota) {
+			available = ` (of about ${formatSize(Math.max(0, estimate.quota - (estimate.usage ?? 0)))} available)`;
+		}
+	} catch {}
+	try {
+		persisted = Boolean(await navigator.storage?.persisted?.());
+	} catch {}
+	line.textContent = `${books} in this browser${available}`;
+	risk.hidden = persisted;
+}
+$("risk-export").addEventListener("click", () => $("export").click());
 
 $("export").addEventListener("click", async () => {
 	try {
@@ -1287,7 +1464,7 @@ async function importBackup(zip: Uint8Array) {
 	try {
 		const count = await call<number | unknown[]>("books", "importAll", [state.save, zip]);
 		const n = Array.isArray(count) ? count.length : count;
-		$("books-message").textContent = typeof n === "number" ? `Opened the backup: ${n} book${n === 1 ? "" : "s"}.` : "Opened the backup.";
+		$("books-message").textContent = typeof n === "number" ? `Restored ${n} book${n === 1 ? "" : "s"} from the file.` : "Restored the books from the file.";
 		await renderBooks();
 		$("books").scrollIntoView({ behavior: "smooth", block: "start" });
 	} catch (error) {
@@ -1298,12 +1475,22 @@ async function importBackup(zip: Uint8Array) {
 // ------------------------------------------------------------------ settings
 
 const settings = $<HTMLDialogElement>("settings");
-$("open-settings").addEventListener("click", () => {
+/** Opens Settings, at one way in for blocked sites if asked. */
+function openSettings(at?: Way) {
 	renderKeysSettings();
 	void renderAbout();
 	void renderBookmarklet();
+	renderWays();
 	settings.showModal();
-});
+	if (at) {
+		const section = $(`way-${at}`);
+		section.scrollIntoView({ block: "start" });
+		section.classList.remove("flash");
+		void section.offsetWidth;
+		section.classList.add("flash");
+	}
+}
+$("open-settings").addEventListener("click", () => openSettings());
 settings.addEventListener("click", (event) => {
 	if (event.target === settings) {
 		const box = settings.getBoundingClientRect();
@@ -1325,7 +1512,7 @@ saveSwitch.addEventListener("change", async () => {
 	const save = saveSwitch.checked;
 	if (!save) {
 		const count = (await call<BookEntry[]>("books", "list", [true]).catch(() => [])).length;
-		if (count && !confirm(`Turn off saving? The ${count} saved book${count === 1 ? "" : "s"} will be removed from this browser when you close this tab. Download all first if you want to keep them.`)) {
+		if (count && !confirm(`Turn off saving? The ${count} saved book${count === 1 ? "" : "s"} will be removed from this browser when you close this tab. Use “Save all books to a file” first if you want to keep them.`)) {
 			saveSwitch.checked = true;
 			return;
 		}
@@ -1337,6 +1524,7 @@ saveSwitch.addEventListener("change", async () => {
 	}
 	state.save = save;
 	localStorage.setItem("epub-tools:save", save ? "on" : "off");
+	setSaving(save);
 	if (!save) {
 		forgetPositions();
 	}
@@ -1379,12 +1567,56 @@ async function renderBookmarklet() {
 		const link = $<HTMLAnchorElement>("bookmarklet");
 		link.setAttribute("href", bookmarkletCode);
 		$<HTMLTextAreaElement>("bookmarklet-code").value = bookmarkletCode;
-		const present = await Promise.resolve(dala.extensionPresent?.()).catch(() => false);
-		$("extension-status").textContent = present ? "✓ installed in this browser" : "";
 	} catch {
 		$("drag-hint").textContent = "not available in this version";
 	}
 }
+/** The two ways in, the one for this browser first, with what's known about each. */
+function renderWays() {
+	const ways = $("ways");
+	const first = $(`way-${way}`);
+	if (ways.firstElementChild !== first) {
+		ways.prepend(first);
+	}
+	const info = extensionInfo();
+	const used = bookmarkletUsed();
+	$("extension-tag").textContent = !info && way === "extension" ? "Best for this browser" : "";
+	$("bookmarklet-tag").textContent = !info && way === "bookmarklet" ? "Best for this browser" : "";
+	const extensionStatus = $("extension-status");
+	extensionStatus.hidden = !info;
+	extensionStatus.textContent = info ? `✓ Connected in this browser${info.version ? ` (version ${info.version})` : ""}` : "";
+	$("extension-link").textContent = info ? "About the extension" : "Get the extension";
+	const bookmarkletStatus = $("bookmarklet-status");
+	bookmarkletStatus.hidden = used === undefined;
+	bookmarkletStatus.textContent = used === undefined ? "" : `✓ Set up · used ${usedAgo(used)}`;
+	const check = checkState();
+	$("check-status").textContent =
+		check === "ok"
+			? "✓ Bookmarklet works"
+			: check === "waiting"
+				? "On the page that opened, tap the bookmarklet."
+				: "";
+	$("check-status").classList.toggle("ok", check === "ok");
+	$<HTMLButtonElement>("check-bookmarklet").textContent = check === "waiting" ? "Open the test page again" : "Check it works";
+	// on a phone, its own steps start open
+	if (!ways.dataset.opened) {
+		ways.dataset.opened = "1";
+		const ua = navigator.userAgent;
+		$<HTMLDetailsElement>("howto-ios").open = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+		$<HTMLDetailsElement>("howto-android").open = /Android/.test(ua);
+	}
+}
+$("check-bookmarklet").addEventListener("click", () => {
+	startCheck();
+	window.open(CHECK_PAGE, "_blank", "noopener");
+});
+onAccessChange(() => {
+	render();
+	if (settings.open) {
+		renderWays();
+	}
+});
+
 $("bookmarklet").addEventListener("click", (event) => {
 	event.preventDefault();
 	toast("Drag it to your bookmarks bar, or use the steps below.");
@@ -1437,6 +1669,7 @@ function render() {
 	$("drop").hidden = file;
 	$("chosen").hidden = !file;
 	renderQueue();
+	renderAccess();
 	if (input?.kind === "links") {
 		$("summary").textContent = describeQueue(state.rows);
 	} else if (!input) {
@@ -1514,8 +1747,10 @@ async function start() {
 	if (!state.save) {
 		forgetPositions();
 	}
+	setSaving(state.save);
 	render();
 	void renderBooks();
+	void detectExtension();
 	// the bookmarklet's and the extension's hand-offs
 	try {
 		const dala = await onPage("dala");

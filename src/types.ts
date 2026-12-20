@@ -50,6 +50,8 @@ export type Capture = {
 	title?: string;
 	site?: string;
 	comments?: number;
+	/** how it came: "bookmarklet" or "extension" (newer dala) */
+	via?: string;
 	[key: string]: unknown;
 };
 export type Omitted = { url: string; what: string; why: string };

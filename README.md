@@ -4,11 +4,15 @@ One web page that turns a book or a few web pages into an EPUB. You can read it 
 
 **Site:** https://anaxonda.github.io/epub-tools/
 
+**Example:** [*Candide*, French with the published English translation](https://anaxonda.github.io/bitextual-epub/examples/candide.html), in bitextual's web reader. The page links its examples under the intro (`ul.examples` in src/index.html; add more there).
+
 1. **What do you want to read?** Drop an EPUB (plain or bilingual), an older reader page (.html) or a My books backup (.zip), or paste links to articles and discussions. Pages that block other sites can come in through dala's bookmarklet or browser extension.
 2. **Translate?** Choose no translation, a machine translation (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), or pair the book with its published translation.
 3. **Make it.** Then **Read now**, **Download** (EPUB with the translation in popups or underneath, the original only, a web page, PDF, or the original file), or **Send / Share…**.
 
-Books are kept under **My books** in this browser. A switch in Settings turns that off.
+**Sites that block other websites.** Most news sites and blogs don't let another website read them, so a pasted link to one fails. dala's **browser extension** or its **bookmarklet** brings those pages in. Once links are pasted, step 1 says which one is ready: the extension is detected on the page, and the bookmarklet is remembered when a page arrives through it ("used yesterday"; kept in this browser only while saving is on). With neither, it suggests the one that suits the device: the extension on desktop Chrome, Edge, Brave and Firefox and on Firefox for Android, the bookmarklet on iPhone, iPad, Safari and Chrome for Android. Settings → *Save pages from any site* has both, and **Check it works** for the bookmarklet. Someone who only opens EPUB files never sees any of this.
+
+Books are kept under **My books** in this browser. A switch in Settings turns that off. **Save all books to a file** makes a backup (.zip); **Restore books from a file** (or dropping it in step 1) brings them back, on this or another device.
 
 ## The tools it uses
 
@@ -79,5 +83,7 @@ The browser tests run the built site with the real vendored tools. Each one runs
 - a book paired with its published translation (over 1,000 pairs)
 - My books: saving, reloading, backups and the storage switch
 - Send / Share
+- sites that block other websites: the extension detected (page mark or ping), a bookmarklet hand-off remembered (or not, with saving off), the advice for each device, a blocked link's row, "Check it works", and nothing shown for a file
+- the ⓘ notes on the kinds of file
 
 Every test fails on a page error or a CSP violation. The sample books come from bitextual-epub's `packages/test` (`FIXTURES=…`).

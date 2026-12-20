@@ -33,6 +33,13 @@ function load(tool: "bitextual" | "dala"): Promise<Module> {
 // ---- books: the saved-books store, or memory only when saving is off
 
 const memory = new Map<string, StoredBook>();
+/** Each saved book's bytes (master + original), read once. */
+const sizes = new Map<string, number>();
+const bytesOf = (book: { master?: { byteLength?: number; length?: number } | string; original?: { byteLength?: number; length?: number } | string }) => {
+	const n = (part: unknown) =>
+		typeof part === "string" ? new TextEncoder().encode(part).byteLength : Number((part as { byteLength?: number } | undefined)?.byteLength ?? 0);
+	return n(book.master) + n(book.original);
+};
 const entry = ({ master, original, ...rest }: StoredBook): BookEntry => ({
 	...rest,
 	hasOriginal: Boolean(original),
@@ -54,13 +61,16 @@ const books: Record<string, (save: boolean, ...args: never[]) => unknown> = {
 	},
 	async put(save: boolean, book: StoredBook) {
 		if (save) {
-			return (await library()).put(book);
+			const id = (await (await library()).put(book)) as string;
+			sizes.set(id, bytesOf(book));
+			return id;
 		}
 		const id = book.id ?? crypto.randomUUID();
 		memory.set(id, { added: Date.now(), ...book, id });
 		return id;
 	},
 	async remove(save: boolean, id: string) {
+		sizes.delete(id);
 		if (save) {
 			return (await library()).remove(id);
 		}
@@ -82,7 +92,7 @@ const books: Record<string, (save: boolean, ...args: never[]) => unknown> = {
 		if (!Array.isArray(found)) {
 			throw Object.assign(
 				new Error(
-					"Opening a backup needs “Save my books in this browser” on.",
+					"Restoring books from a file needs “Save my books in this browser” on.",
 				),
 				{ code: "storage" },
 			);
@@ -91,6 +101,31 @@ const books: Record<string, (save: boolean, ...args: never[]) => unknown> = {
 			await books.put?.(false, book as never);
 		}
 		return found.length;
+	},
+	/** { id: bytes } for every book, master and original together. */
+	async sizes(save: boolean) {
+		const result: Record<string, number> = {};
+		if (!save) {
+			for (const [id, book] of memory) {
+				result[id] = bytesOf(book);
+			}
+			return result;
+		}
+		const lib = await library();
+		for (const item of (await lib.list()) as (BookEntry & { size?: number })[]) {
+			let size = sizes.get(item.id);
+			if (size === undefined) {
+				if (!item.hasOriginal && typeof item.size === "number") {
+					size = item.size;
+				} else {
+					const book = (await lib.get(item.id)) as StoredBook | undefined;
+					size = book ? bytesOf(book) : 0;
+				}
+				sizes.set(item.id, size);
+			}
+			result[item.id] = size;
+		}
+		return result;
 	},
 	async touch(save: boolean, id: string) {
 		if (save) {
