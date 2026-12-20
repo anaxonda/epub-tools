@@ -1,0 +1,22 @@
+{
+	"tools": {
+		"bitextual": {
+			"repo": "anaxonda/bitextual-epub",
+			"commit": "stub",
+			"source": "test/stubs",
+			"updated": "2026-12-20T21:46:47.434Z",
+			"files": {
+				"bitextual.js": "cd9521536af31b40f63cdfdc684619a5d02be7aa19dc024d8e0aefe947c71177"
+			}
+		},
+		"dala": {
+			"repo": "anaxonda/dala",
+			"commit": "stub",
+			"source": "test/stubs",
+			"updated": "2026-12-20T21:46:47.439Z",
+			"files": {
+				"dala.js": "c690e4fc5abddf5e9d3c5e7c529b28c4c255fa1fc63ff419503f3d61a8633b88"
+			}
+		}
+	}
+}

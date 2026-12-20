@@ -1,0 +1,22 @@
+{
+	"name": "epub-tools",
+	"version": "0.1.0",
+	"private": true,
+	"description": "One page that turns books and web pages into EPUBs to read, translate and send, by chaining small separate tools.",
+	"type": "module",
+	"scripts": {
+		"build": "node tools/build.ts",
+		"serve": "node tools/serve.ts",
+		"update-tools": "node tools/update-tools.ts",
+		"typecheck": "tsc --noEmit",
+		"test:unit": "node --test test/unit/",
+		"test:browser": "node --test --test-concurrency=1 test/browser/",
+		"test": "npm run typecheck && npm run test:unit && npm run build && npm run test:browser"
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.8",
+		"esbuild": "0.25.9",
+		"playwright-core": "1.66.1",
+		"typescript": "5.9.2"
+	}
+}

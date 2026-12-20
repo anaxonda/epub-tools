@@ -1,0 +1,202 @@
+// Small pure helpers: links, names, the one-line summaries. No DOM, so the
+// unit tests run them in Node.
+
+import type { BookInfo, Capture } from "./types.ts";
+
+/** The http(s) links in pasted text, in order, each once. */
+export function parseLinks(text: string): string[] {
+	const found: string[] = [];
+	for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)) {
+		let link = match[0].replace(/[),.;:!?\]]+$/, (tail) =>
+			// keep a closing bracket that belongs to the link
+			tail.startsWith(")") && match[0].includes("(") ? ")" : "",
+		);
+		try {
+			link = new URL(link).href;
+		} catch {
+			continue;
+		}
+		if (!found.includes(link)) {
+			found.push(link);
+		}
+	}
+	return found;
+}
+
+/** "news.ycombinator.com" → "news.ycombinator.com", without "www.". */
+export function siteOf(url: string): string {
+	try {
+		return new URL(url).hostname.replace(/^www\./, "");
+	} catch {
+		return url;
+	}
+}
+
+const names = new Map<string, Intl.DisplayNames | null>();
+/** "fr" → "French" (in the page's language). */
+export function languageName(code: string | undefined, locale = "en"): string {
+	if (!code) {
+		return "";
+	}
+	let display = names.get(locale);
+	if (display === undefined) {
+		try {
+			display = new Intl.DisplayNames([locale], { type: "language" });
+		} catch {
+			display = null;
+		}
+		names.set(locale, display);
+	}
+	try {
+		return display?.of(code) ?? code;
+	} catch {
+		return code;
+	}
+}
+
+/** The browser's language as a base code: "en-GB" → "en". */
+export function browserLanguage(languages: readonly string[]): string {
+	for (const tag of languages) {
+		const base = tag.split("-")[0]?.toLowerCase();
+		if (base && /^[a-z]{2,3}$/.test(base)) {
+			return base;
+		}
+	}
+	return "en";
+}
+
+const article = (word: string) => (/^[aeiou]/i.test(word) ? "An" : "A");
+const plural = (n: number, one: string, many = `${one}s`) =>
+	`${n} ${n === 1 ? one : many}`;
+
+/** "A French book, 32 chapters" / "A French book with its English translation, 32 chapters". */
+export function describeBook(info: BookInfo): string {
+	const language = languageName(info.language);
+	const what = info.kind === "reader-html" ? "reader page" : "book";
+	let text = language ? `${article(language)} ${language} ${what}` : `A ${what}`;
+	if (info.translationLanguage) {
+		const other = languageName(info.translationLanguage);
+		text += ` with ${info.machine ? "a machine" : "its"} ${other} translation`;
+	}
+	const chapters = info.chapters?.length ?? 0;
+	if (chapters > 1) {
+		text += `, ${plural(chapters, "chapter")}`;
+	}
+	return text;
+}
+
+export type Row = {
+	url: string;
+	status: "busy" | "ok" | "blocked" | "failed";
+	capture?: Capture;
+	message?: string;
+};
+
+/** "3 articles, 2 with comments" (and what's still missing). */
+export function describeQueue(rows: Row[]): string {
+	const ready = rows.filter((row) => row.status === "ok");
+	const parts: string[] = [];
+	if (ready.length) {
+		let text = plural(ready.length, "article");
+		const withComments = ready.filter(
+			(row) => (row.capture?.comments ?? 0) > 0,
+		).length;
+		if (withComments) {
+			text +=
+				withComments === ready.length && ready.length > 1
+					? ", all with comments"
+					: withComments === 1 && ready.length === 1
+						? " with comments"
+						: `, ${withComments} with comments`;
+		}
+		parts.push(text);
+	}
+	const busy = rows.filter((row) => row.status === "busy").length;
+	if (busy) {
+		parts.push(`${busy} loading`);
+	}
+	const blocked = rows.filter((row) => row.status === "blocked").length;
+	if (blocked) {
+		parts.push(`${blocked} blocked`);
+	}
+	const failed = rows.filter((row) => row.status === "failed").length;
+	if (failed) {
+		parts.push(`${failed} not found`);
+	}
+	return parts.join(" · ");
+}
+
+/** A file name from a title: no characters file systems refuse. */
+export function fileBase(title: string): string {
+	const base = title
+		.normalize("NFC")
+		.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 120)
+		.replace(/[. ]+$/, "");
+	return base || "book";
+}
+
+export type FileKind = "epub" | "backup" | "html" | "unknown";
+/** What a dropped file is, from its first bytes and name. */
+export function fileKind(name: string, head: Uint8Array): FileKind {
+	const zip = head[0] === 0x50 && head[1] === 0x4b;
+	if (zip) {
+		const text = new TextDecoder("latin1").decode(head.slice(30, 100));
+		if (text.startsWith("mimetype") && text.includes("application/epub+zip")) {
+			return "epub";
+		}
+		if (/\.epub$/i.test(name)) {
+			return "epub";
+		}
+		return "backup";
+	}
+	if (/\.x?html?$/i.test(name)) {
+		return "html";
+	}
+	const start = new TextDecoder().decode(head.slice(0, 64)).trimStart();
+	if (start.startsWith("<")) {
+		return "html";
+	}
+	return "unknown";
+}
+
+/** "word = translation" lines → { word: translation }. */
+export function parseGlossary(text: string): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const line of text.split(/\r?\n/)) {
+		const match = /^\s*(.+?)\s*(?:=|→|->|:|\t)\s*(.+?)\s*$/.exec(line);
+		if (match?.[1] && match[2]) {
+			out[match[1]] = match[2];
+		}
+	}
+	return out;
+}
+
+export function formatSize(bytes: number): string {
+	if (bytes < 1024 * 1024) {
+		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	}
+	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** "about 3 minutes", "about $0.12" */
+export function describeEstimate(e: {
+	paragraphs: number;
+	minutes: number;
+	dollars?: number;
+}): string {
+	const parts = [`${e.paragraphs.toLocaleString("en")} paragraphs`];
+	parts.push(
+		e.minutes < 1 ? "under a minute" : `about ${plural(Math.round(e.minutes), "minute")}`,
+	);
+	if (e.dollars !== undefined) {
+		parts.push(
+			e.dollars < 0.01 ? "under 1¢" : `about $${e.dollars.toFixed(2)}`,
+		);
+	} else {
+		parts.push("free");
+	}
+	return parts.join(" · ");
+}

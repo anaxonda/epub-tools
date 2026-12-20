@@ -1,0 +1,106 @@
+// Builds the site into dist/: the page and its worker as small bundles, the
+// vendored tool bundles copied as they are (checked against
+// vendor/versions.json first), and index.html with a Content-Security-Policy
+// naming exactly what the page may load and connect to.
+
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import { check } from "./update-tools.ts";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const dist = join(root, "dist");
+
+const problems = await check();
+if (problems.length) {
+	console.error(problems.join("\n"));
+	throw new Error("vendor/ doesn't match vendor/versions.json");
+}
+
+const sha256 = (text: string) =>
+	`'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
+
+/**
+ * The web reader runs in a frame from a blob: address, so it lives under
+ * this page's policy: its inline script and style are allowed by their
+ * hashes, which the bitextual bundle publishes.
+ */
+async function readerHashes(): Promise<{ scripts: string[]; styles: string[] }> {
+	const url = pathToFileURL(join(root, "vendor/bitextual/bitextual.js")).href;
+	// biome-ignore lint/suspicious/noExplicitAny: an untyped bundle
+	let module: Record<string, any>;
+	try {
+		module = await import(url);
+	} catch (error) {
+		console.warn(`couldn't load bitextual.js in Node to read the reader's hashes: ${error}`);
+		return { scripts: [], styles: [] };
+	}
+	const csp = module.readerCsp ?? module.readerAssets;
+	const value = typeof csp === "function" ? await csp() : csp;
+	const asList = (v: unknown) =>
+		(Array.isArray(v) ? v : v ? [v] : []).map((item: string) =>
+			item.startsWith("'sha256-") ? item : sha256(item),
+		);
+	if (value) {
+		return {
+			scripts: asList(value.scripts ?? value.script ?? value.scriptHashes),
+			styles: asList(value.styles ?? value.style ?? value.css ?? value.styleHashes),
+		};
+	}
+	if (module.READER_SCRIPT) {
+		return { scripts: asList(module.READER_SCRIPT), styles: asList(module.READER_CSS) };
+	}
+	console.warn("bitextual.js publishes no reader hashes: the reader's script will be blocked");
+	return { scripts: [], styles: [] };
+}
+
+const reader = await readerHashes();
+const CSP = [
+	"default-src 'none'",
+	`script-src 'self' 'wasm-unsafe-eval' ${reader.scripts.join(" ")}`.trim(),
+	`style-src 'self' ${reader.styles.join(" ")}`.trim(),
+	"img-src 'self' data: blob:",
+	"font-src 'self' data: blob:",
+	"media-src 'self' data: blob:",
+	// translation providers, Wiktionary, Google's free translation, a model on
+	// this computer, and any https page (dala reads the pages you paste)
+	"connect-src 'self' https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
+	"worker-src 'self'",
+	"frame-src 'self' blob:",
+	"base-uri 'none'",
+	"form-action 'none'",
+	"object-src 'none'",
+].join("; ");
+
+let version = "dev";
+try {
+	version = execFileSync("git", ["-C", root, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
+} catch {}
+
+await rm(dist, { recursive: true, force: true });
+await mkdir(dist, { recursive: true });
+const common = {
+	bundle: true,
+	minify: true,
+	sourcemap: true,
+	format: "esm" as const,
+	target: "es2022",
+	platform: "browser" as const,
+	logLevel: "warning" as const,
+	define: { __VERSION__: JSON.stringify(version) },
+};
+await Promise.all([
+	build({ ...common, entryPoints: [join(root, "src/main.ts")], outfile: join(dist, "main.js") }),
+	build({ ...common, entryPoints: [join(root, "src/worker.ts")], outfile: join(dist, "worker.js") }),
+]);
+const html = await readFile(join(root, "src/index.html"), "utf8");
+await writeFile(join(dist, "index.html"), html.replace("__CSP__", CSP));
+await cp(join(root, "src/style.css"), join(dist, "style.css"));
+await cp(join(root, "src/favicon.svg"), join(dist, "favicon.svg"));
+await cp(join(root, "vendor"), join(dist, "vendor"), { recursive: true });
+// GitHub Pages: serve files as they are
+await writeFile(join(dist, ".nojekyll"), "");
+console.log(`built ${dist} (${version}); reader hashes: ${reader.scripts.length} script, ${reader.styles.length} style`);

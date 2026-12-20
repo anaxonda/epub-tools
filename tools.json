@@ -1,0 +1,14 @@
+{
+	"bitextual": {
+		"repo": "anaxonda/bitextual-epub",
+		"entry": "bitextual.js",
+		"local": "../bilingual/bt-bundle/packages/web/dist/lib",
+		"pages": "https://anaxonda.github.io/bitextual-epub/lib/"
+	},
+	"dala": {
+		"repo": "anaxonda/dala",
+		"entry": "dala.js",
+		"local": "../dala-browser/lib",
+		"pages": "https://anaxonda.github.io/dala/lib/"
+	}
+}

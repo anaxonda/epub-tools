@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="Turn books and web pages into EPUBs to read, translate and send to your e-reader. Everything happens in your browser.">
+<title>epub-tools: read, translate and send books and web pages</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#131518">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="top">
+	<a class="brand" href="./">epub<span>·</span>tools</a>
+	<button type="button" class="icon-button" id="open-settings" aria-label="Settings" title="Settings">
+		<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5A3.5 3.5 0 1 1 13 8.5a3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+	</button>
+</header>
+
+<main>
+<p class="lede">Turn a book or a few web pages into an EPUB: read it here, add a translation, send it to your e-reader. It all happens in this browser; nothing is uploaded.</p>
+
+<section class="step" id="step-input" aria-labelledby="step-input-title">
+	<h2 id="step-input-title"><span class="num">1</span>What do you want to read?</h2>
+	<div class="drop" id="drop">
+		<label class="drop-file">
+			<input type="file" id="file" accept=".epub,.html,.htm,.zip,application/epub+zip,text/html,application/zip">
+			<strong>Drop a file here, or choose one</strong>
+			<small>An EPUB (plain or bilingual), a reader page (.html) or a My books backup (.zip)</small>
+		</label>
+		<div class="or"><span>or paste links</span></div>
+		<textarea id="links" rows="2" placeholder="https://… one or more links to articles, posts or discussions" aria-label="Links to web pages" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+		<div class="links-actions"><button type="button" class="secondary small" id="add-links" hidden>Add</button></div>
+	</div>
+	<div id="chosen" class="chosen" hidden>
+		<span class="chosen-name" id="chosen-name"></span>
+		<button type="button" class="link" id="chosen-clear">Change</button>
+	</div>
+	<ul id="queue" class="queue" aria-label="Pages to put in the book" hidden></ul>
+	<p id="summary" class="summary" role="status" aria-live="polite"></p>
+	<p id="input-error" class="error" role="alert" hidden></p>
+</section>
+
+<section class="step" id="step-translate" aria-labelledby="step-translate-title">
+	<h2 id="step-translate-title"><span class="num">2</span>Translate?</h2>
+	<p id="already" class="hint" hidden></p>
+	<div class="choices" role="radiogroup" aria-labelledby="step-translate-title" id="choices">
+		<label class="choice"><input type="radio" name="translate" value="none" checked><span><b>No</b><small>Just the book</small></span></label>
+		<label class="choice"><input type="radio" name="translate" value="machine"><span><b>Translate it for me</b><small>Free, or with a language model</small></span></label>
+		<label class="choice"><input type="radio" name="translate" value="published"><span><b>I have the published translation</b><small>Pair it with the book, free</small></span></label>
+	</div>
+
+	<div id="machine" class="panel" hidden>
+		<div class="row">
+			<label class="field"><span>Into</span><select id="target"></select></label>
+			<label class="field grow"><span>With</span>
+				<select id="provider">
+					<option value="google">Free · Google Translate</option>
+					<option value="openrouter">A language model · OpenRouter</option>
+					<option value="openai">A language model · OpenAI</option>
+					<option value="compatible">A language model on my computer</option>
+				</select>
+			</label>
+		</div>
+		<div id="model-box" hidden>
+			<div class="key-box" id="key-box">
+				<div id="key-ready" class="key-ready" hidden><span id="key-status"></span> <button type="button" class="link" id="key-forget">Forget</button></div>
+				<div id="key-entry" class="key-entry">
+					<button type="button" class="primary small" id="connect">Connect OpenRouter</button>
+					<span class="key-or" id="key-or">or</span>
+					<input type="password" id="key" placeholder="paste an API key" autocomplete="off" spellcheck="false" aria-label="API key">
+				</div>
+				<label class="check small"><input type="checkbox" id="remember"> Remember the key on this device</label>
+			</div>
+			<div class="row">
+				<label class="field grow"><span>Model</span><input id="model" list="models" spellcheck="false" autocapitalize="off"></label>
+				<label class="field grow" id="base-url-row" hidden><span>Address</span><input id="base-url" value="http://localhost:11434/v1" spellcheck="false" autocapitalize="off"></label>
+			</div>
+			<datalist id="models"></datalist>
+		</div>
+		<p id="google-note" class="hint">Free, no account. Google may slow down very long books.</p>
+		<details id="chapters-box" class="chapters" hidden>
+			<summary id="chapters-summary">All chapters</summary>
+			<div class="chapter-tools"><button type="button" class="link" id="chapters-all">All</button> · <button type="button" class="link" id="chapters-none">None</button></div>
+			<ul id="chapters"></ul>
+		</details>
+		<p id="estimate" class="hint" aria-live="polite"></p>
+		<button type="button" class="secondary small" id="try">Try a few paragraphs</button>
+	</div>
+
+	<div id="published" class="panel" hidden>
+		<label class="drop small-drop" id="drop-translation">
+			<input type="file" id="translation" accept=".epub,application/epub+zip">
+			<strong id="translation-label">Choose the translation</strong>
+			<small>The same book as an EPUB, in the other language</small>
+		</label>
+		<label class="check"><input type="checkbox" id="fill"> Fill gaps the translation skips with a language model</label>
+		<p class="hint" id="fill-note" hidden>Uses the language model and key under “Translate it for me”.</p>
+	</div>
+</section>
+
+<section class="step" id="step-make" aria-labelledby="step-make-title">
+	<h2 id="step-make-title"><span class="num">3</span>Make it</h2>
+	<details id="options" class="options">
+		<summary>Options</summary>
+		<div id="opt-links" class="opt-group" hidden>
+			<label class="field"><span>Comments</span><select id="opt-comments"><option value="all">All</option><option value="none">None</option><option value="only">Only the comments</option></select></label>
+			<label class="check"><input type="checkbox" id="opt-hn"> Add the Hacker News discussion when there is one</label>
+			<label class="check"><input type="checkbox" id="opt-archive" checked> Use Archive.org when a page is gone</label>
+			<label class="check"><input type="checkbox" id="opt-summary"> Add a short summary at the start (language model)</label>
+			<div class="row">
+				<label class="field"><span>From</span><input type="date" id="opt-from"></label>
+				<label class="field"><span>To</span><input type="date" id="opt-to"></label>
+				<label class="field"><span>Forum pages</span><input type="number" id="opt-forum" min="1" max="200" value="10" inputmode="numeric"></label>
+			</div>
+			<label class="field"><span>Make</span><select id="opt-split"><option value="one">One book</option><option value="each">One book per page</option></select></label>
+			<label class="field"><span>Pictures</span><select id="opt-images"><option value="full">Full size</option><option value="balanced" selected>Balanced</option><option value="compact">Compact</option><option value="none">None</option></select></label>
+			<label class="check"><input type="checkbox" id="opt-gray"> Black and white pictures (smaller, for e-ink)</label>
+		</div>
+		<div id="opt-translation" class="opt-group" hidden>
+			<label class="field"><span>Show the translation</span><select id="opt-display"><option value="footnote">In popups (footnotes)</option><option value="inline">Underneath each paragraph</option></select></label>
+			<label class="field"><span>Glossary</span><textarea id="opt-glossary" rows="2" placeholder="One per line: word = translation" spellcheck="false"></textarea></label>
+		</div>
+		<div id="opt-inline" class="opt-group" hidden>
+			<label class="field"><span>Paragraph breaks in translations</span><select id="opt-breaks"><option value="lines">New lines</option><option value="slash">A slash ( / )</option><option value="none">None</option></select></label>
+		</div>
+		<div class="opt-group">
+			<label class="field"><span>PDF page size</span><select id="opt-page"><option value="a4">A4</option><option value="letter">Letter</option><option value="ereader">E-reader (6 in)</option></select></label>
+		</div>
+	</details>
+	<div class="make-row">
+		<button type="button" class="primary big" id="make" disabled>Make it</button>
+		<span id="make-hint" class="hint">Choose a file or paste links first.</span>
+	</div>
+	<div id="progress" class="progress" hidden>
+		<div class="bar"><div id="bar"></div></div>
+		<div class="progress-row"><span id="progress-text" aria-live="polite"></span><button type="button" class="link" id="cancel">Stop</button></div>
+	</div>
+	<p id="make-error" class="error" role="alert" hidden></p>
+	<div id="result" class="result" hidden>
+		<div class="result-head">
+			<span class="done">✓</span>
+			<div><strong id="result-title"></strong><small id="result-meta"></small></div>
+		</div>
+		<div id="omitted" class="notice" hidden>
+			<strong id="omitted-title"></strong>
+			<ul id="omitted-list"></ul>
+		</div>
+		<div class="actions" id="result-actions"></div>
+	</div>
+</section>
+
+<section class="books" id="books" aria-labelledby="books-title">
+	<div class="books-head">
+		<h2 id="books-title">My books</h2>
+		<span id="books-saved" class="hint small"></span>
+	</div>
+	<ul id="book-list" class="book-list"></ul>
+	<p id="books-empty" class="hint">Books you make appear here.</p>
+	<p id="books-message" class="hint" role="status" aria-live="polite"></p>
+	<div class="books-foot">
+		<button type="button" class="link" id="export" hidden>Download all</button>
+		<label class="link file-link">Open backup<input type="file" id="import" accept=".zip,application/zip"></label>
+	</div>
+</section>
+</main>
+
+<footer class="foot">
+	<span>Made from two small tools: <a href="https://github.com/anaxonda/dala">dala</a> (web pages) and <a href="https://github.com/anaxonda/bitextual-epub">bitextual</a> (translations and the reader).</span>
+	<a href="https://github.com/anaxonda/epub-tools">Source</a>
+</footer>
+
+<template id="download-menu">
+	<details class="menu">
+		<summary class="button secondary">Download <span aria-hidden="true">▾</span></summary>
+		<div class="menu-list" role="menu"></div>
+	</details>
+</template>
+
+<dialog id="settings" aria-labelledby="settings-title">
+	<div class="dialog-head"><h2 id="settings-title">Settings</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
+
+	<h3>My books</h3>
+	<label class="switch"><input type="checkbox" id="save-books" checked> <span>Save my books in this browser</span></label>
+	<p class="hint" id="save-note">On: your books stay here, on this device only, until you delete them.</p>
+
+	<h3>API keys</h3>
+	<p class="hint">Only needed for a language model. A key goes only to its provider, straight from this page. Keys are kept for this visit only, unless you tick “Remember”.</p>
+	<ul class="keys" id="keys"></ul>
+
+	<h3>Save pages from any site</h3>
+	<p class="hint">Some sites don't let other pages read them. On those, use the bookmarklet (a bookmark that sends the page you're on here) or the browser extension.</p>
+	<p><a id="bookmarklet" class="bookmarklet" href="#">Add to epub-tools</a> <span class="hint small" id="drag-hint">← drag this to your bookmarks bar</span></p>
+	<details class="howto"><summary>On iPhone or iPad</summary><ol>
+		<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
+		<li>Bookmark any page (Share → Add Bookmark), name it “Add to epub-tools”.</li>
+		<li>Edit that bookmark (Bookmarks → Edit), and replace its address with the code.</li>
+		<li>On a page you want, open Bookmarks and tap it.</li>
+	</ol></details>
+	<details class="howto"><summary>On Android</summary><ol>
+		<li>Copy the code: <button type="button" class="link" data-copy-bookmarklet>Copy</button></li>
+		<li>Bookmark any page (⋮ → ☆), then edit it: name it “epub-tools”, and paste the code as its address.</li>
+		<li>On a page you want, type “epub-tools” in the address bar and tap the bookmark.</li>
+	</ol></details>
+	<textarea id="bookmarklet-code" class="code" rows="3" readonly aria-label="Bookmarklet code" hidden></textarea>
+	<p><a href="https://github.com/anaxonda/dala#browser-extension" id="extension-link">Get the browser extension</a> <span class="hint small" id="extension-status"></span></p>
+
+	<h3>Privacy</h3>
+	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites. Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
+
+	<h3>About</h3>
+	<ul class="about" id="about"></ul>
+	<p class="hint">Source: <a href="https://github.com/anaxonda/epub-tools">epub-tools</a> · <a href="https://github.com/anaxonda/dala">dala</a> · <a href="https://github.com/anaxonda/bitextual-epub">bitextual</a></p>
+</dialog>
+
+<dialog id="send-help" aria-labelledby="send-help-title">
+	<div class="dialog-head"><h2 id="send-help-title">Send it to your e-reader</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
+	<p id="send-downloaded" class="send-note" hidden>Downloaded <strong id="send-file"></strong>. This browser can't hand files to other apps, so send it from your downloads.</p>
+	<p id="send-big" class="send-note" hidden>This file is over 50 MB, the most Amazon takes by email. Use Amazon's Send to Kindle page or app instead.</p>
+	<h3>Kindle</h3>
+	<ul>
+		<li>Email the file to your Kindle's own address (it ends in <b>@kindle.com</b>). It arrives in a few minutes.</li>
+		<li><b>The first time:</b> on Amazon, open <i>Manage Your Content and Devices → Preferences → Personal Document Settings</i>, and add the address you send from to the <i>Approved Personal Document E-mail List</i>. Your @kindle.com address is on the same page.</li>
+		<li>Or drop the file on <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">Amazon's Send to Kindle page</a>.</li>
+		<li>If translation popups don't work well on your Kindle, download the <b>Inline EPUB</b> instead.</li>
+	</ul>
+	<h3>Kobo and KOReader</h3>
+	<ul>
+		<li>Copy it over USB, or through Dropbox or Google Drive once linked on the Kobo.</li>
+		<li>In KOReader, to see translations in a popup, turn on <i>Settings → Links → Show footnotes in popup</i>.</li>
+	</ul>
+	<h3>Other apps</h3>
+	<ul><li>Apple Books, Google Play Books, Moon+ Reader and others: open the file with the app.</li></ul>
+	<p class="hint">Nothing is uploaded by this site: the file goes from this page to your own apps.</p>
+	<form method="dialog" class="dialog-actions"><button class="secondary">Done</button></form>
+</dialog>
+
+<div id="reader" class="reader" hidden>
+	<div class="reader-bar">
+		<button type="button" class="secondary small" id="reader-close">← Back</button>
+		<span id="reader-title" class="reader-title"></span>
+	</div>
+	<iframe id="reader-frame" title="Reader"></iframe>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
