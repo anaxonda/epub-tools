@@ -67,7 +67,7 @@ export async function open(browser, url, size, options = {}) {
 	});
 	await page.addInitScript(() => {
 		document.addEventListener("securitypolicyviolation", (e) => {
-			console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
+			console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber} ${e.sample ?? ""}`);
 		});
 	});
 	if (init) {

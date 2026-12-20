@@ -71,13 +71,22 @@ async function offline(context, calls) {
 async function fresh(size, options = {}) {
 	const calls = [];
 	const opened = await open(browser, url, size, { ...options, beforeGoto: (context) => offline(context, calls) });
+	opened.page.__problems = opened.problems;
 	return { ...opened, calls };
 }
 
 async function shot(page, name) {
-	if (SHOTS) {
-		await page.screenshot({ path: join(out, `${browserName}-${name}.png`), fullPage: false });
+	if (!SHOTS) {
+		return;
 	}
+	const problems = page.__problems ?? [];
+	const before = problems.length;
+	await page.screenshot({ path: join(out, `${browserName}-${name}.png`), fullPage: false, caret: "initial" });
+	await page.waitForTimeout(150);
+	// WebKit's screenshots add an inline style of Playwright's own (no source
+	// file, line 5); that report isn't the page's
+	const added = problems.splice(before);
+	problems.push(...added.filter((p) => !/style-src-elem inline :5 $|Refused to apply a stylesheet because its hash/.test(p)));
 }
 
 async function chooseFile(page, selector, path) {
