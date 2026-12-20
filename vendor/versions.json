@@ -2,20 +2,37 @@
 	"tools": {
 		"bitextual": {
 			"repo": "anaxonda/bitextual-epub",
-			"commit": "stub",
-			"source": "test/stubs",
-			"updated": "2026-12-20T21:46:47.434Z",
+			"commit": "a5ca9383f9357d256d01157b8b9566cffbe23bf1+local-changes",
+			"source": "local build (../bilingual/bt-bundle/packages/web/dist/lib)",
+			"updated": "2026-12-20T21:51:26.445Z",
 			"files": {
-				"bitextual.js": "cd9521536af31b40f63cdfdc684619a5d02be7aa19dc024d8e0aefe947c71177"
+				"bitextual.js": "c4401b5c5ef0b58806b1589e96a890fcc7a74bd8ff52c089322cd56f8f4a857c",
+				"bitextual.js.LEGAL.txt": "c8a27631e3d7418c3087e9b25057b58a30c6c56336f979b6b4880cab99a9fe54",
+				"dictionaries/deu-eng.dic": "2cceb89e506e58c3cbb086f8410e4579b9215dbd0cbe91037333a16eb2821ab9",
+				"dictionaries/deu-spa.dic": "ad2ceb094d5b74a1496f68b29cdcc4e41fc125ff4bb8638785d4cfa7852e969c",
+				"dictionaries/eng-deu.dic": "15859d8e79f2e01b24806946f7f6c92ac6c1bfff18fc40931793636c864de961",
+				"dictionaries/eng-fra.dic": "d8ce20e93ba09d30bb2fb6e412c718f2ebc75b6a06ec7ea5d02adc449366e8f3",
+				"dictionaries/eng-ita.dic": "3b30e09bcbdd27e239fc2eee5b7d9e1c5c2e68ee60bd8c795896ee6c8d3ff030",
+				"dictionaries/eng-spa.dic": "f700cb6c605c7879a1054c8f9f4758cf8babbd4e1429e026735d27bad1a856fa",
+				"dictionaries/eng-tur.dic": "fed81f405bae65a810ee73e411b9dfe2f64b23d1c1e1df0283c16fddfe1f0270",
+				"dictionaries/fra-eng.dic": "ef988520a2e7b6e418b886f61be58a102e39fdd1082c508c2ecc8947ad17efbf",
+				"dictionaries/fra-spa.dic": "0846752419a7a2611c82effec79be4ebd6e339d7a06823009f41f85f1a0a08f8",
+				"dictionaries/ita-eng.dic": "80a11418e2984a52a28c0d7fb62b5ee63784c6e681f43cd0fb5a0e99b150871c",
+				"dictionaries/spa-deu.dic": "d0a9cab3a7b4c3fe388ccbff012795edcc05c725ff930f75bbc6d3a85c2cc88c",
+				"dictionaries/spa-eng.dic": "dbcee097fce30bfd7885e87e78b678cd4145609725cca2b53495256a3c22c637",
+				"dictionaries/spa-fra.dic": "28a4038a3b06c5e5a346c8b39afe3c402e8a1c47550495a1d6c3573d7fc79214",
+				"dictionaries/tur-eng.dic": "3ffb8774529576996c844a8f81347aace489bfb5a8b69ed53593678e155438a4",
+				"hunalign.wasm": "97461aadc93c76ab5dc2d1e5a0f5929d9ac16bfb16231b1db63da3cd2503eae5"
 			}
 		},
 		"dala": {
 			"repo": "anaxonda/dala",
-			"commit": "stub",
-			"source": "test/stubs",
-			"updated": "2026-12-20T21:46:47.439Z",
+			"commit": "3208c4c77b264d9d7499d6be016a5b9fda2270ee",
+			"source": "local build (../dala-browser/web/build/site/lib)",
+			"updated": "2026-12-20T21:51:26.563Z",
 			"files": {
-				"dala.js": "c690e4fc5abddf5e9d3c5e7c529b28c4c255fa1fc63ff419503f3d61a8633b88"
+				"capture.js": "3781713bf840ae4903be762fe811d898e4de717023df8168ef1b507c588b3fad",
+				"dala.js": "79b4048ba6323fc8e389721829a7b419f6271f7a74ce6a398735c960d6c07c36"
 			}
 		}
 	}

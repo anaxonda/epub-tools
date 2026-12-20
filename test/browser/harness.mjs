@@ -43,7 +43,8 @@ export async function launch() {
 }
 
 /** A fresh context and page; `problems` collects errors and CSP reports. */
-export async function open(browser, url, size, extra = {}) {
+export async function open(browser, url, size, options = {}) {
+	const { beforeGoto, init, initArg, ...extra } = options;
 	const s = SIZES[size];
 	const context = await browser.newContext({
 		viewport: { width: s.width, height: s.height },
@@ -58,9 +59,9 @@ export async function open(browser, url, size, extra = {}) {
 	page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
 	page.on("console", (msg) => {
 		const text = msg.text();
-		if (msg.type() === "error" || /Content.Security.Policy|CSP/i.test(text)) {
-			// network failures we cause on purpose (blocked test sites) aren't problems
-			if (/Failed to load resource|NetworkError|net::ERR_FAILED|CORS|Cross-Origin|blocked\.example|access control/i.test(text) && !/Content.Security.Policy/i.test(text)) return;
+		// real problems: policy violations and script errors (the tools' own
+		// chatter, such as the aligner's progress on stderr, is not)
+		if (/Content.Security.Policy|CSP violation|Refused to|Uncaught|TypeError|ReferenceError|SyntaxError/i.test(text)) {
 			problems.push(`console ${msg.type()}: ${text}`);
 		}
 	});
@@ -69,6 +70,10 @@ export async function open(browser, url, size, extra = {}) {
 			console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`);
 		});
 	});
+	if (init) {
+		await page.addInitScript(init, initArg);
+	}
+	await beforeGoto?.(context);
 	await page.goto(url);
 	return { context, page, problems };
 }

@@ -1,0 +1,62 @@
+name: Test and deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run build
+      # the tests' sample books live in bitextual-epub's repository
+      - name: Fetch the test books
+        run: |
+          mkdir -p fixtures
+          for f in bovary.french.epub bovary.english.epub; do
+            curl -fsSL -o fixtures/$f https://raw.githubusercontent.com/anaxonda/bitextual-epub/main/packages/test/$f
+          done
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Browser tests (Chromium, phone and desktop)
+        run: npm run test:browser
+        env:
+          BROWSER: chromium
+          CHROMIUM_PATH: ""
+          FIXTURES: ${{ github.workspace }}/fixtures
+          SHOTS: "0"
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

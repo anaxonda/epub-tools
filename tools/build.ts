@@ -53,8 +53,16 @@ async function readerHashes(): Promise<{ scripts: string[]; styles: string[] }> 
 	if (module.READER_SCRIPT) {
 		return { scripts: asList(module.READER_SCRIPT), styles: asList(module.READER_CSS) };
 	}
-	console.warn("bitextual.js publishes no reader hashes: the reader's script will be blocked");
-	return { scripts: [], styles: [] };
+	// Until the bundle publishes them (docs/requests.md): make the reader for
+	// a tiny book here and hash its inline script and style, which are the
+	// same for every book.
+	const tiny = new Uint8Array(await readFile(join(root, "test/fixtures/tiny.epub")));
+	const html = String(await module.readerHtml(tiny, { resizeImage: false }));
+	const inline = (tag: string) =>
+		[...html.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, "g"))]
+			.map((m) => m[1] ?? "")
+			.filter((text) => text.trim());
+	return { scripts: [...new Set(inline("script").map(sha256))], styles: [...new Set(inline("style").map(sha256))] };
 }
 
 const reader = await readerHashes();

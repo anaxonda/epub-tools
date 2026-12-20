@@ -8,7 +8,7 @@
 	"dala": {
 		"repo": "anaxonda/dala",
 		"entry": "dala.js",
-		"local": "../dala-browser/lib",
+		"local": "../dala-browser/web/build/site/lib",
 		"pages": "https://anaxonda.github.io/dala/lib/"
 	}
 }
