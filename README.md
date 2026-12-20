@@ -1,0 +1,83 @@
+# epub-tools
+
+One web page that turns a book or a few web pages into an EPUB. You can read it in the browser, add a translation, download it in the format your e-reader likes, or send it to your Kindle, Kobo or phone. Everything happens in your browser and nothing is uploaded.
+
+**Site:** https://anaxonda.github.io/epub-tools/
+
+1. **What do you want to read?** Drop an EPUB (plain or bilingual), an older reader page (.html) or a My books backup (.zip), or paste links to articles and discussions. Pages that block other sites can come in through dala's bookmarklet or browser extension.
+2. **Translate?** Choose no translation, a machine translation (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), or pair the book with its published translation.
+3. **Make it.** Then **Read now**, **Download** (EPUB with the translation in popups or underneath, the original only, a web page, PDF, or the original file), or **Send / Share…**.
+
+Books are kept under **My books** in this browser. A switch in Settings turns that off.
+
+## The tools it uses
+
+epub-tools has no engine of its own. It chains two small tools. Each one lives in its own repository, has its own command line and site, and publishes one browser bundle:
+
+| Tool | What it does here | Bundle |
+|---|---|---|
+| [dala](https://github.com/anaxonda/dala) | web pages, HN threads and forums → EPUB; the bookmarklet; print pages for PDF | [`dala.js`](https://anaxonda.github.io/dala/lib/dala.js) |
+| [bitextual](https://github.com/anaxonda/bitextual-epub) | book + translation → bilingual EPUB; machine translation; footnote ↔ inline ↔ plain; the web reader; saved books | [`bitextual.js`](https://anaxonda.github.io/bitextual-epub/lib/bitextual.js) |
+
+## How it fits together
+
+**EPUB is the pipe.** Every tool takes and returns EPUB bytes:
+
+```
+links ──dala.capture──▶ captures ──dala.makeEpub──▶ EPUB ─┐
+file ─────────────────────────────────────────────▶ EPUB ─┤
+                                                          ├─ bitextual.translate / bitextual.pair ─▶ bilingual EPUB
+                                                          └─▶ bitextual.library (My books)
+saved book ──bitextual.convert──▶ footnote / inline / plain EPUB, reader .html
+           ──bitextual.readerHtml──▶ Read now
+           ──dala.printHtml──▶ PDF (the browser's print dialog)
+```
+
+- `src/main.ts` holds the page: the three steps, My books, Settings, Download and Share. `src/worker.ts` is a module Worker. It loads the vendored bundles and runs their calls with progress and cancelling. `src/tools.ts` is the page's side of that worker.
+- The shell contains only layout, flow, wiring, settings and tests. It has no code that makes or changes EPUBs.
+- The contract between the shell and the tools is in [docs/contract.md](docs/contract.md). Open requests to the tools, with the shell's current workaround for each, are in [docs/requests.md](docs/requests.md).
+
+## Privacy
+
+- epub-tools has no server. Files and books stay in your browser. With **Save my books in this browser** off, nothing is stored, and closing the tab clears everything.
+- Pasted links are fetched from their own sites. A page that blocks this can be sent with the bookmarklet or the extension.
+- Translation sends text only to the service you choose: Google, OpenRouter, OpenAI or a model on your computer.
+- Your API key goes only to its provider. By default the key is kept in memory for this visit. Tick "Remember" to keep it in this browser. "Connect OpenRouter" uses OpenRouter's PKCE sign-in, which returns a key to this page alone.
+- A strict Content-Security-Policy allows scripts from the site itself plus the reader's own hashed script. The page can connect only to the providers, Wiktionary, Google's translation endpoint, a model on your computer, and https pages for dala.
+
+## Self-hosting
+
+```sh
+npm ci
+npm run build      # → dist/: index.html, main.js, worker.js, vendor/…
+npm run serve      # http://127.0.0.1:8810/
+```
+
+`dist/` is static and can be served from any host. Serve it over https so the bookmarklet works. `.github/workflows/pages.yml` runs the tests and publishes `dist/` to GitHub Pages on every push to `main`.
+
+## Updating a tool
+
+The bundles are vendored into `vendor/<tool>/` and pinned in `tools.json`. `vendor/versions.json` records the repository, commit and SHA-256 of every vendored file. The site changes only when this repository changes, and the build refuses to run if `vendor/` doesn't match `versions.json`.
+
+1. Set the new commit in `tools.json` (`"commit"`). If the tool publishes SHA-256s, update `"sha256"` too.
+2. Run `npm run update-tools` (or `node tools/update-tools.ts dala` for one tool). It downloads the files from the tool's Pages site and refuses if the site serves a different commit or a file's checksum differs.
+3. Run `npm test`, then commit `tools.json` and `vendor/`.
+
+To vendor from local builds instead, run `node tools/update-tools.ts --from local`. The paths are in `tools.json` under `"local"`, and the commit is recorded with `+local-changes` if the tool's working tree is dirty.
+
+## Tests
+
+```sh
+npm test                                  # types, unit tests, build, browser tests (Chromium)
+BROWSER=firefox npm run test:browser      # or webkit; SIZES=phone,desktop
+```
+
+The browser tests run the built site with the real vendored tools. Each one runs at 390×844 (touch) and 1280×860, with no live network: HN, OpenRouter and the pages are recordings or stubs, and any other request is refused. The tests cover:
+
+- a pasted HN link through to the reader
+- a book translated with OpenRouter and downloaded as footnote and inline EPUBs
+- a book paired with its published translation (over 1,000 pairs)
+- My books: saving, reloading, backups and the storage switch
+- Send / Share
+
+Every test fails on a page error or a CSP violation. The sample books come from bitextual-epub's `packages/test` (`FIXTURES=…`).
