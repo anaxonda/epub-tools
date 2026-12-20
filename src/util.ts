@@ -90,6 +90,8 @@ export type Row = {
 	status: "busy" | "ok" | "blocked" | "failed";
 	capture?: Capture;
 	message?: string;
+	title?: string;
+	comments?: number;
 };
 
 /** "3 articles, 2 with comments" (and what's still missing). */
@@ -99,7 +101,7 @@ export function describeQueue(rows: Row[]): string {
 	if (ready.length) {
 		let text = plural(ready.length, "article");
 		const withComments = ready.filter(
-			(row) => (row.capture?.comments ?? 0) > 0,
+			(row) => (row.comments ?? row.capture?.comments ?? 0) > 0,
 		).length;
 		if (withComments) {
 			text +=
@@ -162,18 +164,6 @@ export function fileKind(name: string, head: Uint8Array): FileKind {
 	return "unknown";
 }
 
-/** "word = translation" lines → { word: translation }. */
-export function parseGlossary(text: string): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const line of text.split(/\r?\n/)) {
-		const match = /^\s*(.+?)\s*(?:=|→|->|:|\t)\s*(.+?)\s*$/.exec(line);
-		if (match?.[1] && match[2]) {
-			out[match[1]] = match[2];
-		}
-	}
-	return out;
-}
-
 export function formatSize(bytes: number): string {
 	if (bytes < 1024 * 1024) {
 		return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -199,4 +189,37 @@ export function describeEstimate(e: {
 		parts.push("free");
 	}
 	return parts.join(" · ");
+}
+
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const unescape = (text: string) =>
+	text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, name: string) =>
+		name[0] === "#"
+			? String.fromCodePoint(name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1)))
+			: (entities[name.toLowerCase()] ?? all),
+	);
+
+/**
+ * A title and comment count for a queue row, when the capture doesn't say:
+ * the page's <title>, or for a Hacker News item its title and comments.
+ */
+export function captureSummary(capture: Capture): { title?: string; comments?: number } {
+	if (capture.title) {
+		return { title: capture.title, comments: capture.comments };
+	}
+	const responses = capture.responses as Record<string, string> | undefined;
+	for (const body of Object.values(responses ?? {})) {
+		try {
+			const item = JSON.parse(body) as { title?: string; children?: unknown[] };
+			const count = (node: { children?: unknown[] }): number =>
+				(node.children ?? []).reduce<number>((n, child) => n + 1 + count(child as { children?: unknown[] }), 0);
+			if (item.title) {
+				return { title: item.title, comments: count(item) };
+			}
+		} catch {}
+	}
+	const html = typeof capture.html === "string" ? capture.html : "";
+	const og = /<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']+)/i.exec(html)?.[1];
+	const title = og ?? /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1];
+	return { title: title ? unescape(title).replace(/\s+/g, " ").trim() || undefined : undefined };
 }

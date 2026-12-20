@@ -8,6 +8,7 @@ type Pending = {
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 	onProgress?: Progress;
+	onReport?: (lines: string[]) => void;
 };
 
 let worker: Worker | undefined;
@@ -22,11 +23,12 @@ function start(): Worker {
 		type: "module",
 	});
 	worker.addEventListener("message", (event: MessageEvent) => {
-		const { id, result, error, progress } = event.data as {
+		const { id, result, error, progress, report } = event.data as {
 			id: number;
 			result?: unknown;
 			error?: ToolError;
 			progress?: [number, number, string?];
+			report?: string[];
 		};
 		const call = pending.get(id);
 		if (!call) {
@@ -34,6 +36,10 @@ function start(): Worker {
 		}
 		if (progress) {
 			call.onProgress?.(...progress);
+			return;
+		}
+		if (report) {
+			call.onReport?.(report);
 			return;
 		}
 		pending.delete(id);
@@ -67,6 +73,7 @@ const toolError = (error: ToolError) => new ToolFailure(error);
 
 export type CallOptions = {
 	onProgress?: Progress;
+	onReport?: (lines: string[]) => void;
 	signal?: AbortSignal;
 	/** index of the options argument that gets onProgress and signal */
 	long?: number;
@@ -90,6 +97,7 @@ export function call<T>(
 			resolve: resolve as (value: unknown) => void,
 			reject,
 			onProgress: options.onProgress,
+			onReport: options.onReport,
 		});
 		options.signal?.addEventListener(
 			"abort",

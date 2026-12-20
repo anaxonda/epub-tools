@@ -4,7 +4,7 @@
 export type Progress = (done: number, total: number, message?: string) => void;
 export type Long = { onProgress?: Progress; signal?: AbortSignal };
 
-export type Chapter = { title: string; paragraphs: number };
+export type Chapter = { number: number; title: string; paragraphs: number };
 export type BookInfo = {
 	title: string;
 	author?: string;

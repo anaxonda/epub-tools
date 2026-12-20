@@ -9,8 +9,8 @@
 		"serve": "node tools/serve.ts",
 		"update-tools": "node tools/update-tools.ts",
 		"typecheck": "tsc --noEmit",
-		"test:unit": "node --test test/unit/",
-		"test:browser": "node --test --test-concurrency=1 test/browser/",
+		"test:unit": "node --test \"test/unit/*.test.ts\"",
+		"test:browser": "node --test --test-concurrency=1 \"test/browser/*.test.mjs\"",
 		"test": "npm run typecheck && npm run test:unit && npm run build && npm run test:browser"
 	},
 	"devDependencies": {

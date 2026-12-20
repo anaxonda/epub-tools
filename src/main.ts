@@ -28,6 +28,7 @@ import type {
 } from "./types.ts";
 import {
 	browserLanguage,
+	captureSummary,
 	describeBook,
 	describeEstimate,
 	describeQueue,
@@ -35,7 +36,6 @@ import {
 	fileKind,
 	formatSize,
 	languageName,
-	parseGlossary,
 	parseLinks,
 	type Row,
 	siteOf,
@@ -268,7 +268,8 @@ async function fetchRow(row: Row) {
 	row.message = undefined;
 	render();
 	try {
-		row.capture = await call<Capture>("dala", "capture", [row.url, {}]);
+		row.capture = await call<Capture>("dala", "capture", [row.url, {}], { long: 1 });
+		Object.assign(row, captureSummary(row.capture));
 		row.status = "ok";
 	} catch (error) {
 		row.status = codeOf(error) === "cors" ? "blocked" : "failed";
@@ -284,15 +285,17 @@ async function fetchRow(row: Row) {
 function received(capture: Capture) {
 	startLinks();
 	const existing = state.rows.find((row) => row.url === capture.url);
+	const about = captureSummary(capture);
 	if (existing) {
+		Object.assign(existing, about);
 		existing.capture = capture;
 		existing.status = "ok";
 		existing.message = undefined;
 	} else {
-		state.rows.push({ url: capture.url, status: "ok", capture });
+		state.rows.push({ url: capture.url, status: "ok", capture, ...about });
 	}
 	render();
-	toast(`Added “${capture.title || siteOf(capture.url)}”`);
+	toast(`Added “${about.title || siteOf(capture.url)}”`);
 }
 
 function renderQueue() {
@@ -309,7 +312,7 @@ function renderQueue() {
 			blocked: "warn",
 			failed: "bad",
 		}[row.status];
-		const title = row.capture?.title || siteOf(row.url);
+		const title = row.title || siteOf(row.url);
 		const remove = el("button", {
 			type: "button",
 			className: "x",
@@ -328,10 +331,8 @@ function renderQueue() {
 			textContent:
 				row.message ??
 				[
-					row.capture?.site || siteOf(row.url),
-					row.capture?.comments
-						? `${row.capture.comments} comments`
-						: undefined,
+					siteOf(row.url),
+					row.comments ? `${row.comments} comments` : undefined,
 					row.status === "busy" ? "loading…" : undefined,
 				]
 					.filter(Boolean)
@@ -414,6 +415,13 @@ baseUrl.addEventListener("change", () => render());
 
 const keyInput = $<HTMLInputElement>("key");
 const remember = $<HTMLInputElement>("remember");
+const rememberSettings = $<HTMLInputElement>("remember-settings");
+remember.addEventListener("change", () => {
+	rememberSettings.checked = remember.checked;
+});
+rememberSettings.addEventListener("change", () => {
+	remember.checked = rememberSettings.checked;
+});
 keyInput.addEventListener("change", () => {
 	const key = keyInput.value.trim();
 	keyInput.value = "";
@@ -477,7 +485,7 @@ function renderChapters() {
 					el(
 						"label",
 						{},
-						el("input", { type: "checkbox", checked: true, value: String(index) }),
+						el("input", { type: "checkbox", checked: true, value: String(chapter.number ?? index + 1) }),
 						el("span", { textContent: chapter.title || `Chapter ${index + 1}` }),
 						el("small", { textContent: `${chapter.paragraphs} ¶` }),
 					),
@@ -507,12 +515,16 @@ $("chapters-none").addEventListener("click", () => {
 });
 
 function translateOptions(extra: Record<string, unknown> = {}) {
-	const glossary = parseGlossary($<HTMLTextAreaElement>("opt-glossary").value);
+	const glossary = $<HTMLTextAreaElement>("opt-glossary").value.trim();
 	return {
 		...translator(),
 		targetLanguage: target.value,
 		chapters: chosenChapters(),
-		glossary: Object.keys(glossary).length ? glossary : undefined,
+		glossary: glossary || undefined,
+		// with saving off, finished batches aren't kept either
+		cache: state.save ? undefined : false,
+		appName: "epub-tools",
+		appUrl: location.origin + location.pathname,
 		...extra,
 	};
 }
@@ -537,9 +549,10 @@ async function updateEstimate() {
 	}
 	estimateFor = key;
 	try {
+		const prices = await pricesFor(options.provider, options.model);
 		const estimate = await call<Estimate>("bitextual", "estimate", [
 			state.input.bytes.slice(),
-			{ ...options, key: undefined },
+			{ provider: options.provider, chapters: options.chapters, prices },
 		]);
 		if (estimateFor === key) {
 			line.textContent = describeEstimate(estimate);
@@ -547,6 +560,31 @@ async function updateEstimate() {
 	} catch {
 		line.textContent = "";
 	}
+}
+
+/** OpenRouter's prices per token for a model, for the cost estimate (no key needed). */
+let openRouterModels: Promise<Map<string, { input: number; output: number }>> | undefined;
+async function pricesFor(p: string, wanted: string | undefined) {
+	if (p !== "openrouter") {
+		return undefined;
+	}
+	openRouterModels ??= fetch("https://openrouter.ai/api/v1/models")
+		.then((response) => response.json())
+		.then((data: { data?: { id: string; pricing?: { prompt?: string; completion?: string } }[] }) => {
+			const map = new Map<string, { input: number; output: number }>();
+			for (const m of data.data ?? []) {
+				const input = Number(m.pricing?.prompt);
+				const output = Number(m.pricing?.completion);
+				if (Number.isFinite(input) && Number.isFinite(output)) {
+					map.set(m.id, { input, output });
+				}
+			}
+			const list = $("models");
+			list.replaceChildren(...[...map.keys()].sort().map((id) => el("option", { value: id })));
+			return map;
+		})
+		.catch(() => new Map());
+	return (await openRouterModels).get(wanted || "openai/gpt-6-luna");
 }
 
 $("try").addEventListener("click", async () => {
@@ -623,15 +661,26 @@ function dalaOptions() {
 	const from = $<HTMLInputElement>("opt-from").value;
 	const to = $<HTMLInputElement>("opt-to").value;
 	const summary = $<HTMLInputElement>("opt-summary").checked;
+	const forum = $<HTMLInputElement>("opt-forum-on").checked;
+	const t = translator();
 	return {
 		comments: $<HTMLSelectElement>("opt-comments").value,
 		hnLookup: $<HTMLInputElement>("opt-hn").checked,
 		archive: $<HTMLInputElement>("opt-archive").checked,
-		summary: summary ? translator() : undefined,
+		// dala's names for the same services
+		summary: summary
+			? {
+					provider: t.provider === "compatible" ? "local" : t.provider,
+					key: t.key ?? "",
+					model: t.model ?? "",
+					endpoint: t.baseUrl ?? "",
+					language: target.value,
+				}
+			: undefined,
 		images: $<HTMLSelectElement>("opt-images").value,
 		grayscale: $<HTMLInputElement>("opt-gray").checked,
-		dates: from || to ? { from: from || undefined, to: to || undefined } : undefined,
-		forum: { maxPages: Number($<HTMLInputElement>("opt-forum").value) || 10 },
+		dates: from || to ? { start: from || undefined, end: to || undefined } : undefined,
+		forum: forum ? { maxPages: Number($<HTMLInputElement>("opt-forum").value) || 10 } : undefined,
 	};
 }
 
@@ -670,6 +719,12 @@ function readyToMake(): string | undefined {
 
 $("make").addEventListener("click", () => void make());
 $("cancel").addEventListener("click", () => state.running?.abort());
+
+/** What the last pairing or translating did, in the tool's words. */
+const lastReport: string[] = [];
+const onReport = (lines: string[]) => {
+	lastReport.splice(0, lastReport.length, ...lines);
+};
 
 function progress(phase: string) {
 	return (done: number, total: number, text?: string) => {
@@ -725,7 +780,7 @@ async function make() {
 					"bitextual",
 					"translate",
 					[original.slice(), translateOptions()],
-					{ long: 1, signal, onProgress: progress("Translating") },
+					{ long: 1, signal, onProgress: progress("Translating"), onReport },
 				);
 			} else if (c === "published" && state.translation && !isBilingual(input)) {
 				const fill = $<HTMLInputElement>("fill").checked;
@@ -740,11 +795,12 @@ async function make() {
 							translator: fill ? translateOptions() : undefined,
 						},
 					],
-					{ long: 2, signal, onProgress: progress("Pairing the translation") },
+					{ long: 2, signal, onProgress: progress("Pairing the translation"), onReport },
 				);
 			}
 			progress("Saving")(1, 1);
 			const info = await call<BookInfo>("bitextual", "describeEpub", [master.slice()]);
+			const report = lastReport.splice(0);
 			const book: Book = {
 				id: input.kind === "file" ? input.into : undefined,
 				title: info.title || source.title,
@@ -759,6 +815,7 @@ async function make() {
 					machine: info.machine,
 					source: input.kind === "links" ? "web" : input.name,
 					omitted: source.omitted,
+					report,
 				},
 			};
 			book.id = await call<string>("books", "put", [
@@ -852,6 +909,9 @@ function showResult(books: Book[]) {
 	state.result = book;
 	$("result-title").textContent = book.title;
 	$("result-meta").textContent = [bookMetaLine(book.meta), formatSize(book.master.length)].filter(Boolean).join(" · ");
+	const report = (book.meta.report as string[] | undefined) ?? [];
+	$("report").hidden = !report.length;
+	$("report").replaceChildren(...report.map((line) => el("li", { textContent: line })));
 	actions.append(...bookActions(itemOf(book), true));
 	box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -953,27 +1013,19 @@ async function prepare(book: Book, format: Format): Promise<Prepared> {
 	}
 }
 
+/** PDF: dala's print pages, shown in print.html, then the browser's print dialog. */
 async function printPdf(book: Book) {
 	const epub = bilingual(book.meta)
 		? await call<Uint8Array>("bitextual", "convert", [book.master.slice(), { to: "inline", paragraphBreaks: breaks() }])
 		: book.master;
-	const dala = await onPage("dala");
-	const out = await dala.printHtml(epub, pageSize());
-	if (typeof out === "string") {
-		// a page to print: shown in a frame, then the print dialog
-		const frame = el("iframe", { className: "print-frame", title: "Print" });
-		frame.style.cssText = "position:fixed;width:0;height:0;border:0;opacity:0";
-		const url = URL.createObjectURL(new Blob([out], { type: "text/html" }));
-		frame.src = url;
-		document.body.append(frame);
-		frame.addEventListener("load", () => {
-			frame.contentWindow?.print();
-			setTimeout(() => {
-				frame.remove();
-				URL.revokeObjectURL(url);
-			}, 60_000);
-		}, { once: true });
-	}
+	toast("Preparing the pages to print…");
+	const html = await call<string>("dala", "printHtml", [epub.slice(), pageSize(), {}], { long: 2 });
+	document.querySelector("iframe.print-frame")?.remove();
+	const frame = el("iframe", { className: "print-frame", title: "Print", src: "print.html" });
+	frame.setAttribute("aria-hidden", "true");
+	document.body.append(frame);
+	await new Promise((ok) => frame.addEventListener("load", ok, { once: true }));
+	frame.contentWindow?.postMessage({ print: html }, location.origin);
 }
 
 let menuCount = 0;
@@ -1034,7 +1086,12 @@ document.addEventListener("keydown", (event) => {
 let readerUrl: string | undefined;
 async function openReader(epub: Uint8Array, title: string, id?: string) {
 	try {
-		const html = await call<string>("bitextual", "readerHtml", [epub.slice(), { id, back: true }]);
+		let html = await call<string>("bitextual", "readerHtml", [epub.slice(), {}]);
+		if (id && state.save) {
+			// the reader keeps its place under the saved book's id
+			html = html.replace(/<html(\s|>)/u, `<html data-book-id="${id.replace(/[^\w-]/g, "")}"$1`);
+			void call("books", "touch", [state.save, id]).catch(() => {});
+		}
 		if (readerUrl) {
 			URL.revokeObjectURL(readerUrl);
 		}
@@ -1107,6 +1164,33 @@ function coverOf(entry: BookEntry): HTMLElement {
 	return el("div", { className: "cover", textContent: (entry.title || "?").trim().charAt(0).toUpperCase(), ariaHidden: "true" });
 }
 
+/** Where the reader left off (it keeps that in this browser, under the book's id). */
+function readingPosition(entry: BookEntry): { percent: number; text: string } | undefined {
+	if (typeof entry.position === "number") {
+		const percent = Math.round(entry.position * 100);
+		return percent > 0 ? { percent, text: `${percent}% read` } : undefined;
+	}
+	try {
+		const where = JSON.parse(localStorage.getItem(`bt:lib:${entry.id}:where`) ?? "null") as { chapter?: string; percent?: number } | null;
+		if (where && typeof where.percent === "number" && where.percent > 0) {
+			const percent = Math.min(100, Math.round(where.percent));
+			return { percent, text: [`${percent}% read`, where.chapter].filter(Boolean).join(" · ") };
+		}
+	} catch {}
+	return undefined;
+}
+
+/** Forgets what the reader kept for a book (or, with no id, for every book). */
+function forgetPositions(id?: string) {
+	try {
+		for (const key of Object.keys(localStorage)) {
+			if (id ? key.startsWith(`bt:lib:${id}:`) : key.startsWith("bt:")) {
+				localStorage.removeItem(key);
+			}
+		}
+	} catch {}
+}
+
 async function renderBooks() {
 	const list = $("book-list");
 	let entries: BookEntry[] = [];
@@ -1155,14 +1239,16 @@ async function renderBooks() {
 					return;
 				}
 				await call("books", "remove", [state.save, entry.id]);
+				forgetPositions(entry.id);
 				void renderBooks();
 			});
 			actions.append(remove);
 			const info = el("div", { className: "book-info" }, el("strong", { textContent: entry.title }), el("small", { textContent: bookMetaLine(meta) }));
-			if (typeof entry.position === "number" && entry.position > 0) {
-				const bar = el("div", { className: "position", title: `${Math.round(entry.position * 100)}% read` }, el("div"));
-				(bar.firstElementChild as HTMLElement).style.width = `${Math.min(100, Math.round(entry.position * 100))}%`;
-				info.append(bar);
+			const where = readingPosition(entry);
+			if (where) {
+				const bar = el("div", { className: "position", title: where.text }, el("div"));
+				(bar.firstElementChild as HTMLElement).style.width = `${where.percent}%`;
+				info.append(el("small", { className: "where", textContent: where.text }), bar);
 			}
 			info.append(actions);
 			const card = el("li", { className: "book" }, coverOf(entry), info);
@@ -1248,6 +1334,9 @@ saveSwitch.addEventListener("change", async () => {
 	}
 	state.save = save;
 	localStorage.setItem("epub-tools:save", save ? "on" : "off");
+	if (!save) {
+		forgetPositions();
+	}
 	renderSaveNote();
 	void renderBooks();
 });
@@ -1269,7 +1358,7 @@ function renderKeysSettings() {
 					const key = add.value.trim();
 					add.value = "";
 					if (key) {
-						setKey(p, key, remember.checked);
+						setKey(p, key, rememberSettings.checked);
 					}
 				});
 				item.append(add);
@@ -1414,6 +1503,9 @@ function render() {
 // ------------------------------------------------------------------ start
 
 async function start() {
+	if (!state.save) {
+		forgetPositions();
+	}
 	render();
 	void renderBooks();
 	// the bookmarklet's and the extension's hand-offs

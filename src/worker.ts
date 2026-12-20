@@ -92,6 +92,11 @@ const books: Record<string, (save: boolean, ...args: never[]) => unknown> = {
 		}
 		return found.length;
 	},
+	async touch(save: boolean, id: string) {
+		if (save) {
+			await (await library()).touch?.(id);
+		}
+	},
 	/** moves every book to the other place: on → this browser, off → memory */
 	async move(save: boolean) {
 		const lib = await library();
@@ -161,6 +166,8 @@ self.addEventListener("message", async (event: MessageEvent) => {
 				signal: controller.signal,
 				onProgress: (done: number, total: number, message?: string) =>
 					self.postMessage({ id, progress: [done, total, message] }),
+				onReport: (lines: string[]) =>
+					self.postMessage({ id, report: [...lines].map(String) }),
 			};
 		}
 		let result: unknown;

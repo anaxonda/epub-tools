@@ -99,7 +99,9 @@ await Promise.all([
 const html = await readFile(join(root, "src/index.html"), "utf8");
 await writeFile(join(dist, "index.html"), html.replace("__CSP__", CSP));
 await cp(join(root, "src/style.css"), join(dist, "style.css"));
-await cp(join(root, "src/favicon.svg"), join(dist, "favicon.svg"));
+for (const file of ["favicon.svg", "print.html", "print.js"]) {
+	await cp(join(root, "src", file), join(dist, file));
+}
 await cp(join(root, "vendor"), join(dist, "vendor"), { recursive: true });
 // GitHub Pages: serve files as they are
 await writeFile(join(dist, ".nojekyll"), "");

@@ -110,6 +110,7 @@ textarea { resize: vertical; display: block; }
 .queue .t small { color: var(--muted); font-size: 13px; display: block; overflow-wrap: anywhere; }
 .queue .x { background: none; color: var(--muted); padding: 0 4px; font-size: 18px; line-height: 1; }
 .queue .x:hover { color: var(--text); }
+.queue .t .link { font-size: 13px; }
 
 .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .choice { position: relative; cursor: pointer; }
@@ -126,6 +127,8 @@ textarea { resize: vertical; display: block; }
 .row > .field { flex: 1 1 140px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .field > span { color: var(--muted); font-size: 13px; }
+.inline-row { align-items: center; gap: 8px; font-size: 15px; }
+input.tiny { width: 72px; }
 .grow { flex: 2 1 220px !important; }
 .check { display: flex; gap: 8px; align-items: flex-start; font-size: 15px; cursor: pointer; }
 .check input { margin-top: 4px; accent-color: var(--accent); flex: none; }
@@ -172,6 +175,9 @@ textarea { resize: vertical; display: block; }
 .notice strong { color: var(--warn); }
 .notice ul { margin: 4px 0 0; padding-left: 18px; }
 .notice li { overflow-wrap: anywhere; }
+.report { margin: 10px 0 0; padding-left: 40px; color: var(--muted); font-size: 13px; }
+.where { margin-top: 4px; }
+.print-frame { position: fixed; left: -10000px; top: 0; width: 800px; height: 1100px; border: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 
 /* the Download ▾ menu */
@@ -240,8 +246,11 @@ dialog li { margin: 4px 0; }
 	main, .top { padding-left: 14px; padding-right: 14px; }
 	.step { padding: 16px 14px; }
 	.choices { grid-template-columns: 1fr; }
-	.choice span { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 10px; }
+	.choice span { padding: 10px 12px; }
 	.make-row .big { width: 100%; justify-content: center; }
 	.book { grid-template-columns: 48px 1fr; gap: 12px; }
 	.cover { width: 48px; height: 68px; }
+}
+@media (pointer: coarse) {
+	#drag-hint { display: none; }
 }
