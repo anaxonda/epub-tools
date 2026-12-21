@@ -450,8 +450,8 @@ for (const pop of document.querySelectorAll<HTMLElement>(".info-pop")) {
 		continue;
 	}
 	pop.addEventListener("toggle", (event) => {
-		button.setAttribute("aria-expanded", String((event as ToggleEvent).newState === "open"));
 		if ((event as ToggleEvent).newState !== "open") {
+			button.setAttribute("aria-expanded", "false");
 			return;
 		}
 		const at = button.getBoundingClientRect();
@@ -462,6 +462,8 @@ for (const pop of document.querySelectorAll<HTMLElement>(".info-pop")) {
 		const top = below + height > innerHeight - 12 && at.top - height - 8 > 12 ? at.top - height - 8 : below;
 		pop.style.left = `${Math.round(left)}px`;
 		pop.style.top = `${Math.round(Math.max(12, top))}px`;
+		// set last, so "expanded" also means "placed"
+		button.setAttribute("aria-expanded", "true");
 	});
 	button.setAttribute("aria-expanded", "false");
 }

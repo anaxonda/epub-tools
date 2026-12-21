@@ -283,8 +283,8 @@ for (const size of sizes) {
 					const pop = page.locator(`#${id}`);
 					await button.click();
 					await page.waitForSelector(`#${id}:popover-open`);
+					await page.waitForFunction((b) => b.getAttribute("aria-expanded") === "true", await button.elementHandle());
 					assert.match(await pop.textContent(), text);
-					assert.equal(await button.getAttribute("aria-expanded"), "true");
 					const box = await pop.boundingBox();
 					const view = page.viewportSize();
 					assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, `${id} on screen`);
