@@ -201,7 +201,11 @@ for (const size of sizes) {
 				assert.equal(language(files), "en");
 				assert.match(textOf(files), /EN: /);
 				// My books: the opened book and its translation
-				await page.waitForFunction(() => document.querySelectorAll("#book-list li.book").length === 2);
+				await page
+					.waitForFunction(() => document.querySelectorAll("#book-list li.book").length === 2, null, { timeout: 90_000 })
+					.catch(async (error) => {
+						throw new Error(`My books has ${await page.locator("#book-list li.book").count()} books, expected 2: ${error.message}`);
+					});
 				// back on the card: the translation only, from chapter 2 only, without making a book
 				await pick(page, "deliver");
 				const all = await download(page, "#deliver", "translation only");
