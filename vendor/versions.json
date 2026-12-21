@@ -2,11 +2,11 @@
 	"tools": {
 		"bitextual": {
 			"repo": "anaxonda/bitextual-epub",
-			"commit": "49663c31076ef872d87a4d2e99404a6e09422e9f",
+			"commit": "5c749e0314549e5b7629bf58b52e7e8a5d037a34",
 			"source": "https://anaxonda.github.io/bitextual-epub/lib/",
-			"updated": "2026-12-21T07:40:08.540Z",
+			"updated": "2026-12-21T20:17:54.019Z",
 			"files": {
-				"bitextual.js": "b5d1940b05961c17a26045c8c2f0d26a31371a6b1cfc72957b403c503d4b4cc4",
+				"bitextual.js": "8430949f7daf5fdf4949f2c35ab720163e8f5679ffdfbf42d8ac6653db7a5dd7",
 				"dictionaries/deu-eng.dic": "2cceb89e506e58c3cbb086f8410e4579b9215dbd0cbe91037333a16eb2821ab9",
 				"dictionaries/deu-spa.dic": "ad2ceb094d5b74a1496f68b29cdcc4e41fc125ff4bb8638785d4cfa7852e969c",
 				"dictionaries/eng-deu.dic": "15859d8e79f2e01b24806946f7f6c92ac6c1bfff18fc40931793636c864de961",
@@ -28,7 +28,7 @@
 			"repo": "anaxonda/dala",
 			"commit": "42a50d3cbcdfcd49900f2aee2c7867b793058d17",
 			"source": "https://anaxonda.github.io/dala/lib/",
-			"updated": "2026-12-21T07:40:09.519Z",
+			"updated": "2026-12-21T20:17:55.018Z",
 			"files": {
 				"capture.js": "9987aecd035498d97ae8617209b5feab543487b678a97f9d3b1720d8af887846",
 				"dala.js": "ca002db7502b6d027f727801a1d3f6f157898034c807b31645ced4dbb96146d1",
