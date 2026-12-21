@@ -334,6 +334,9 @@ async function received(capture: Capture) {
 	toast(`Added “${about.title || siteOf(capture.url)}”`);
 }
 
+/** dala's linkedStatus, once dala is loaded on the page (it is by the time pages arrive). */
+let linkedStatus: ((thread: Capture, all: Capture[]) => { url: string; ready: boolean; label: string; hint?: string } | undefined) | undefined;
+
 function renderQueue() {
 	const list = $("queue");
 	list.replaceChildren();
@@ -376,6 +379,15 @@ function renderQueue() {
 					.filter(Boolean)
 					.join(" · "),
 		});
+		// an HN or Reddit thread whose article is on another site: "Open article" until it's added
+		const linked = row.capture && linkedStatus ? linkedStatus(row.capture, state.rows.flatMap((r) => (r.capture ? [r.capture] : []))) : undefined;
+		if (linked) {
+			const note = linked.ready
+				? el("span", { className: "linked ok", textContent: linked.label })
+				: el("a", { className: "linked", href: linked.url, target: "_blank", rel: "noopener noreferrer", textContent: linked.label });
+			detail.append(" · ", note);
+			if (linked.hint) detail.append(" · ", linked.hint);
+		}
 		if (row.status === "blocked") {
 			const open = el("a", { href: row.url, target: "_blank", rel: "noopener", textContent: "Open it" });
 			detail.append(open, extensionInfo() ? " and use the extension." : " and tap the bookmarklet.");
@@ -1013,7 +1025,9 @@ function showResult(books: Book[]) {
 			omitted.length === 1 ? "One part couldn't be included:" : `${omitted.length} parts couldn't be included:`;
 		$("omitted-list").replaceChildren(
 			...omitted.map((item) =>
-				el("li", {}, `${omittedWhat(item.what)} (${siteOf(item.url)}): ${item.why}`),
+				item.what === "article"
+					? el("li", {}, `${item.why} `, el("a", { href: item.url, target: "_blank", rel: "noopener noreferrer", textContent: `Open article (${siteOf(item.url)})` }))
+					: el("li", {}, `${omittedWhat(item.what)} (${siteOf(item.url)}): ${item.why}`),
 			),
 		);
 	}
@@ -1781,6 +1795,10 @@ async function start() {
 	// the bookmarklet's and the extension's hand-offs
 	try {
 		const dala = await onPage("dala");
+		if (typeof dala.linkedStatus === "function") {
+			linkedStatus = dala.linkedStatus;
+			render();
+		}
 		dala.receive?.((capture: Capture) => received(capture));
 	} catch {}
 	// back from OpenRouter's sign-in
