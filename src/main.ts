@@ -263,14 +263,25 @@ $("chosen-clear").addEventListener("click", () => {
  * it: its choices are there later too. A book opened from My books is
  * already there; the same file opened again is found, not saved twice.
  */
-async function keepOpened(): Promise<string | undefined> {
+const keeping = new WeakMap<object, Promise<string | undefined>>();
+function keepOpened(): Promise<string | undefined> {
 	const input = state.input;
 	if (input?.kind !== "file") {
-		return undefined;
+		return Promise.resolve(undefined);
 	}
 	if (input.into) {
-		return input.into;
+		return Promise.resolve(input.into);
 	}
+	// one save per opened book, even when a choice and Make it both ask at once
+	let pending = keeping.get(input);
+	if (!pending) {
+		pending = saveOpened(input).finally(() => keeping.delete(input));
+		keeping.set(input, pending);
+	}
+	return pending;
+}
+
+async function saveOpened(input: Extract<NonNullable<typeof state.input>, { kind: "file" }>): Promise<string | undefined> {
 	const info = input.info;
 	try {
 		const entries = await call<BookEntry[]>("books", "list", [state.save]);
