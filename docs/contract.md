@@ -19,12 +19,15 @@ epub-tools is a thin website. It holds no engine code: it loads small, separate 
 - The bundle is published with the tool's own GitHub Pages site at `lib/<tool>.js` (plus its assets in `lib/`), and also attached to a git tag. The shell pins an exact version and vendors a copy at build time (`vendor/<tool>/`, with a `versions.json` naming each commit and SHA-256), so the deployed shell never changes unless its own repo changes.
 
 ## bitextual.js (sketch)
-- `describeEpub(bytes)` → `{ title, author, language, chapters: [{ title, paragraphs }], kind: "plain"|"footnote"|"inline"|"reader-html", translationLanguage?, machine?: boolean }`; throws `code:"drm"`.
-- `pair(original, translation, { repair?, fillGaps?: "none"|"notes"|"passages"|"all", translator?, onProgress, signal })` → footnote EPUB.
-- `translate(original, { provider: "google"|"openrouter"|"openai"|"compatible", key?, model?, baseUrl?, targetLanguage, chapters?, limit?, glossary?, cache?, onProgress, signal })` → footnote EPUB; `estimate(original, {...})` → `{ paragraphs, requests, minutes, dollars? }`.
-- `convert(bilingualEpub, { to: "footnote"|"inline"|"plain"|"reader-html", paragraphBreaks?: "lines"|"slash"|"none" })` → bytes or HTML string.
-- `readerHtml(epub, { banner?, resizeImage? })` → HTML string (the web reader).
-- `library`: the saved-books store (IndexedDB, optional): `list()`, `get(id)`, `put({ id?, title, master, original?, meta })`, `remove(id)`, `exportAll()` → zip, `importAll(zip)`; reading positions are kept by the reader under the book id.
+Its own docs/bundle-api.md is the reference; what the shell uses:
+- `describeEpub(bytes | readerHtml)` → `{ title, author, language, chapters: [{ number, title, paragraphs }], kind: "plain"|"footnote"|"inline"|"reader-html", translationLanguage?, machine? }`; throws `code:"drm"`.
+- `pair(original, translation, { repair?, fillGaps?, translator?, onProgress, signal })` → footnote EPUB.
+- `translate(original, { provider, key?, model?, baseUrl?, targetLanguage, chapters?, limit?, glossary?, cache?, onProgress, signal })` → footnote EPUB; `estimate(original, {...})`.
+- `convert(book | readerHtml, { to: "footnote"|"inline"|"plain"|"translation"|"reader-html", chapters?, paragraphBreaks? })` → bytes or HTML string; `takeApart(book, { chapters?, paragraphBreaks? })` → `{ original, translation }`.
+- `readerHtml(book, { bookId?, back: true, download: { formats, chapters: true, anki }, autoHide?, fullscreen? })` → the reader. In a frame (`allow="fullscreen"`) it posts `"close"`, `{ type: "download", format, paragraphBreaks, chapters? }` (with `chapters`, the shell makes the file from the reader's HTML with `convert`) and `{ type: "export-words", format: "apkg" }`.
+- `readerNotes(id)` → `{ highlights, words }` (from localStorage, on the page); `exportWords(words, { format: "csv"|"apkg", deck? })`; `exportHighlights(highlights, { format: "markdown"|"csv", title? })`.
+- `readerCsp` → the reader's script and style hashes, for the shell's policy.
+- `library`: the saved-books store (IndexedDB, optional): `list()`, `get(id)`, `put({ id?, title, master, original?, meta })`, `remove(id)`, `touch(id)`, `exportAll(books?)` → zip, `importAll(zip, { store? })`; reading positions, highlights and words are kept by the reader under the book id.
 
 ## dala.js (sketch)
 - `bookmarklet(siteUrl)` → the bookmarklet source for a given shell address; `receive(onPage)` to accept hand-offs (the shell registers it; a capture may say `via: "bookmarklet"|"extension"`); `extensionPresent()`; `extensionInfo(timeoutMs)` → `{ version, capabilities } | null` (also answered as a `{type:"dala:ping"}` → `{type:"dala:pong", version, capabilities}` message, and marked as `data-dala-extension` on `<html>`).
@@ -33,6 +36,6 @@ epub-tools is a thin website. It holds no engine code: it loads small, separate 
 - `printHtml(epub, pageSize)` for PDF through the browser's print dialog.
 
 ## The shell (this repo)
-- One page: 1) what to read (a file, or pasted links / bookmarklet captures), 2) translate? (no / translate for me / I have the published translation), 3) make it → read now or download (format chosen at download) or Send / Share. My books below; Settings for keys, storage, the bookmarklet and the extension.
-- Chains: links → dala → (bitextual.translate) → library + reader; EPUB → (bitextual.translate or bitextual.pair) → library + reader; any saved book → bitextual.convert → download.
+- One page: 1) what you have (a file → its book card; pasted links / bookmarklet captures → the queue), 2) what to do (a book: read it, translate it, pair it with the published translation, take it apart, download as… / send; links: make a book, or make it and translate it), 3) make it, only for what makes a new book → the result card (read it, download, Send / Share). My books below; Settings for keys, storage, the relay, the bookmarklet and the extension.
+- Chains: links → dala → (bitextual.translate) → library + reader; EPUB → (bitextual.translate, bitextual.pair or bitextual.takeApart) → library + reader; any book → bitextual.convert (any style, some chapters) → download; reader notes → exportWords / exportHighlights.
 - Its own code: layout, the flow, settings, wiring, tests. Nothing that makes or changes EPUBs.

@@ -93,6 +93,16 @@ async function chooseFile(page, selector, path) {
 	await page.setInputFiles(selector, path);
 }
 
+/** Opens a book: its card, and nothing else happens. */
+async function openBook(page, path) {
+	await chooseFile(page, "#file", path);
+	await page.waitForSelector("#book-card:not([hidden])", { timeout: 60_000 });
+}
+
+async function pick(page, value) {
+	await page.check(`input[name="do"][value="${value}"]`, { force: true });
+}
+
 async function make(page) {
 	await page.click("#make");
 	await page.waitForSelector("#result:not([hidden]), #make-error:not([hidden])", { timeout: 240_000 });
@@ -127,12 +137,12 @@ for (const size of sizes) {
 				assert.equal(await page.locator("#omitted").isVisible(), true, "omitted notice");
 				assert.match(await page.locator("#omitted").textContent(), /blocked\.example\.com/);
 				await shot(page, `${size}-a-result`);
-				await page.click('#result-actions button:has-text("Read now")');
+				await page.click('#result .actions button:has-text("Read it")');
 				const frame = page.frameLocator("#reader-frame");
 				await frame.locator("text=Small tools that do one thing well").first().waitFor({ timeout: 30_000 });
 				await shot(page, `${size}-a-reader`);
-				await page.click("#reader-close");
-				assert.equal(await page.locator("#reader").isHidden(), true);
+				await frame.locator("#bt-back").click();
+				await page.waitForSelector("#reader", { state: "hidden" });
 				assert.ok(calls.some((c) => c.includes(ARTICLE)), "dala tried the article");
 				noProblems(problems, calls);
 			} finally {
@@ -143,9 +153,9 @@ for (const size of sizes) {
 		test("b) a plain EPUB translated with OpenRouter (stubbed) → footnote and inline EPUBs", async () => {
 			const { context, page, problems, calls } = await fresh(size);
 			try {
-				await chooseFile(page, "#file", FRENCH);
-				await page.waitForFunction(() => /French book/.test(document.querySelector("#summary")?.textContent ?? ""));
-				await page.check('input[name="translate"][value="machine"]', { force: true });
+				await openBook(page, FRENCH);
+				assert.match(await page.locator("#card-meta").textContent(), /French/);
+				await pick(page, "translate");
 				await page.selectOption("#provider", "openrouter");
 				await page.selectOption("#target", "en");
 				await page.fill("#key", "sk-or-test-not-a-real-key");
@@ -153,7 +163,7 @@ for (const size of sizes) {
 				await page.waitForSelector("#key-ready:not([hidden])");
 				assert.doesNotMatch(await page.locator("#key-status").textContent(), /sk-or-test-not/);
 				// only the first two chapters
-				await page.click("#chapters-summary");
+				await page.click("#chapters-box > summary");
 				await page.click("#chapters-none");
 				const boxes = page.locator("#chapters input");
 				await boxes.nth(0).check();
@@ -162,15 +172,15 @@ for (const size of sizes) {
 				assert.match(await page.locator("#estimate").textContent(), /\$|¢/);
 				await shot(page, `${size}-b-translate`);
 				await make(page);
-				assert.match(await page.locator("#result-meta").textContent(), /French · English/);
-				const footnote = await download(page, "#result-actions", "translation in popups");
+				assert.match(await page.locator("#result .result-meta").textContent(), /French \+ English/);
+				const footnote = await download(page, "#result", "translation in popups");
 				assert.match(footnote.name, /\.epub$/);
 				const notes = unzip(footnote.bytes);
 				assert.equal(notes.get("mimetype")?.toString(), "application/epub+zip");
 				const notesText = textOf(notes);
 				assert.match(notesText, /EN: /);
 				assert.match(notesText, /footnote|noteref/);
-				const inline = await download(page, "#result-actions", "translation underneath");
+				const inline = await download(page, "#result", "translation underneath");
 				assert.match(inline.name, /inline.*\.epub$/);
 				const inlineText = textOf(unzip(inline.bytes));
 				assert.match(inlineText, /EN: /);
@@ -185,15 +195,14 @@ for (const size of sizes) {
 		test("c) original + published translation → paired → reader with over 1,000 pairs", async () => {
 			const { context, page, problems, calls } = await fresh(size);
 			try {
-				await chooseFile(page, "#file", FRENCH);
-				await page.waitForFunction(() => /French book/.test(document.querySelector("#summary")?.textContent ?? ""));
-				await page.check('input[name="translate"][value="published"]', { force: true });
+				await openBook(page, FRENCH);
+				await pick(page, "pair");
 				await chooseFile(page, "#translation", ENGLISH);
 				await page.waitForFunction(() => /English/.test(document.querySelector("#translation-label")?.textContent ?? ""));
 				await shot(page, `${size}-c-published`);
 				await make(page);
 				await shot(page, `${size}-c-result`);
-				await page.click('#result-actions button:has-text("Read now")');
+				await page.click('#result .actions button:has-text("Read it")');
 				const frame = page.frameLocator("#reader-frame");
 				await frame.locator(".pair").first().waitFor({ timeout: 60_000 });
 				const pairs = await frame.locator(".pair").count();
@@ -202,10 +211,11 @@ for (const size of sizes) {
 				// the reader's own Download ▾: the same formats as the page's menu; the page makes the file
 				await frame.locator("#bt-dl-toggle").click();
 				const offered = await frame.locator("#bt-dl-menu button").evaluateAll((items) => items.map((b) => b.dataset.format));
-				assert.deepEqual(offered.sort(), ["footnote", "inline", "original", "pdf", "plain", "reader-html"].sort());
+				assert.deepEqual(offered.filter(Boolean).sort(), ["footnote", "inline", "original", "pdf", "plain", "reader-html", "translation"].sort());
 				const [inline] = await Promise.all([page.waitForEvent("download"), frame.locator('#bt-dl-menu button[data-format="inline"]').click()]);
 				assert.match(inline.suggestedFilename(), /\(inline\)\.epub$/);
-				await page.click("#reader-close");
+				await frame.locator("#bt-back").click();
+				await page.waitForSelector("#reader", { state: "hidden" });
 				noProblems(problems, calls);
 			} finally {
 				await context.close();
@@ -215,11 +225,17 @@ for (const size of sizes) {
 		test("d) My books: saved, kept on reload, backup out and in; with saving off nothing is kept", async () => {
 			const { context, page, problems, calls } = await fresh(size);
 			try {
-				await chooseFile(page, "#file", TINY);
-				await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
-				await make(page);
+				await openBook(page, TINY);
+				// opened, not yet kept: it's saved once something is chosen for it
+				assert.equal(await page.locator("#book-list li.book").count(), 0);
+				await pick(page, "deliver");
 				await page.waitForSelector("#book-list li.book");
 				assert.match(await page.locator("#book-list").textContent(), /A tiny book/);
+				await page.waitForSelector("#card-saved:not([hidden])");
+				// choosing again doesn't save it twice
+				await pick(page, "translate");
+				await page.waitForTimeout(400);
+				assert.equal(await page.locator("#book-list li.book").count(), 1);
 				await page.reload();
 				await page.waitForSelector("#book-list li.book");
 				assert.equal(await page.locator("#book-list li.book").count(), 1);
@@ -245,9 +261,8 @@ for (const size of sizes) {
 				await page.waitForFunction(() => /Off: nothing is saved/.test(document.querySelector("#save-note")?.textContent ?? ""));
 				await shot(page, `${size}-d-settings`);
 				await page.keyboard.press("Escape");
-				await chooseFile(page, "#file", TINY);
-				await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
-				await make(page);
+				await openBook(page, TINY);
+				await pick(page, "deliver");
 				await page.waitForSelector("#book-list li.book");
 				await page.reload();
 				await page.waitForTimeout(800);
@@ -281,18 +296,18 @@ for (const size of sizes) {
 					initArg: canShare,
 				});
 				try {
-					await chooseFile(page, "#file", TINY);
-					await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
-					await make(page);
+					await openBook(page, TINY);
+					await pick(page, "deliver");
+					await page.waitForSelector('#deliver button:has-text("Send / Share")');
 					if (canShare) {
-						await page.click('#result-actions button:has-text("Send / Share")');
+						await page.click('#deliver button:has-text("Send / Share")');
 						await page.waitForFunction(() => window.__shared.length === 1);
 						const shared = await page.evaluate(() => window.__shared);
 						assert.equal(shared[0].length, 1);
 						assert.match(shared[0][0].name, /\.epub$/);
 						assert.equal(await page.locator("#send-help").isVisible(), false);
 					} else {
-						const [file] = await Promise.all([page.waitForEvent("download"), page.click('#result-actions button:has-text("Send / Share")')]);
+						const [file] = await Promise.all([page.waitForEvent("download"), page.click('#deliver button:has-text("Send / Share")')]);
 						assert.match(file.suggestedFilename(), /\.epub$/);
 						await page.waitForSelector("#send-help[open]");
 						assert.match(await page.locator("#send-help").textContent(), /@kindle\.com/);

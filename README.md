@@ -1,14 +1,29 @@
 # epub-tools
 
-One web page that turns a book or a few web pages into an EPUB. You can read it in the browser, add a translation, download it in the format your e-reader likes, or send it to your Kindle, Kobo or phone. Everything happens in your browser and nothing is uploaded.
+One web page for books and web pages: open an EPUB or paste a few links, then read it in the browser, add a translation (or take one out), download it in the style your e-reader likes, or send it to your Kindle, Kobo or phone. Everything happens in your browser and nothing is uploaded.
 
 **Site:** https://anaxonda.github.io/epub-tools/
 
 **Example:** [*Candide*, French with the published English translation](https://anaxonda.github.io/bitextual-epub/examples/candide.html), in bitextual's web reader. The page links its examples under the intro (`ul.examples` in src/index.html; add more there).
 
-1. **What do you want to read?** Drop an EPUB (plain or bilingual), an older reader page (.html) or a My books backup (.zip), or paste links to articles and discussions. Pages that block other sites can come in through dala's bookmarklet or browser extension.
-2. **Translate?** Choose no translation, a machine translation (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), or pair the book with its published translation.
-3. **Make it.** Then **Read now**, **Download** (EPUB with the translation in popups or underneath, the original only, a web page, PDF, or the original file), or **Send / Share…**.
+1. **What do you have?** Drop an EPUB (plain or bilingual), a reader page (.html) or a My books backup (.zip), or paste links to articles and discussions. A book shows as a **card** (title, author, language, chapters, size; "French + English" for a bilingual book). Nothing opens yet. Links go into a **queue** (✓ / ⚠ per page, the relay for blocked ones, drag a row by its ⋮⋮ grip or Alt+↑/↓ to reorder, × to remove). Pages that block other sites can come in through dala's bookmarklet or browser extension.
+2. **What do you want to do?** For a book:
+   - **Read it** opens the reader right away.
+   - **Translate it**: Into, With (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), Chapters, Try a few paragraphs.
+   - **Pair with the published translation**: choose that EPUB; Chapters; fill gaps with a language model.
+   - **Take it apart** (a bilingual book): the original only, the translation only, or both as two books; Chapters.
+   - **Download as… / Send**: every format (with Chapters in the menu) and Send / Share…, with no Make step.
+
+   For links: **Make a book** or **Make it and translate it**, with the Options (comments, Archive.org, pictures, one book per page…).
+
+   Choosing anything for a book keeps it in **My books** (once; the same file opened again isn't saved twice), so its choices are there later.
+3. **Make it** appears only for what makes a new book (translate, pair, take apart, links). The result card shows ✓ the title, chapters and size, with **Read it**, **Download ▾** and **Send / Share…**; it's saved in My books.
+
+**Download as…** is the same everywhere (the book card, the result, the reader, My books): EPUB with the translation in popups (footnotes), EPUB with the translation underneath (inline), EPUB of the original only, EPUB of the translation only (a bilingual book; its own language and title), EPUB (a plain book), a web page (.html, the reader), PDF, and the original file when there is one, all of them for **Chapters: All** or the ones ticked.
+
+**The reader** has one bar, its own: ← Back, Download ▾ (all the formats above, and "Only some chapters…", which epub-tools makes from the reader's page), ⛶ full screen; the bar hides while reading. It keeps the reading position, highlights and looked-up words under the book's id in My books, and its looked-up words become an **Anki deck** (.apkg) made here.
+
+**My books**: each book has Read · Download ▾ · Share · Translate… (a book without a translation) or Take apart (one with) · Delete (with Undo), plus **Words (n) ▾** (CSV or Anki deck) and **Highlights (n) ▾** (Markdown or CSV) once the reader has kept some.
 
 **Sites that block other websites.** Most news sites and blogs don't let another website read them, so a pasted link to one fails. dala's **browser extension** or its **bookmarklet** brings those pages in. Once links are pasted, step 1 says which one is ready: the extension is detected on the page, and the bookmarklet is remembered when a page arrives through it ("used yesterday"; kept in this browser only while saving is on). With neither, it suggests the one that suits the device: the extension on desktop Chrome, Edge, Brave and Firefox and on Firefox for Android, the bookmarklet on iPhone, iPad, Safari and Chrome for Android. Settings → *Save pages from any site* has both, and **Check it works** for the bookmarklet. Someone who only opens EPUB files never sees any of this.
 
@@ -31,13 +46,15 @@ epub-tools has no engine of its own. It chains two small tools. Each one lives i
 links ──dala.capture──▶ captures ──dala.makeEpub──▶ EPUB ─┐
 file ─────────────────────────────────────────────▶ EPUB ─┤
                                                           ├─ bitextual.translate / bitextual.pair ─▶ bilingual EPUB
+                                                          ├─ bitextual.takeApart ─▶ original EPUB + translation EPUB
                                                           └─▶ bitextual.library (My books)
-saved book ──bitextual.convert──▶ footnote / inline / plain EPUB, reader .html
-           ──bitextual.readerHtml──▶ Read now
-           ──dala.printHtml──▶ PDF (the browser's print dialog)
+any book ──bitextual.convert {to, chapters}──▶ footnote / inline / plain / translation EPUB, reader .html
+         ──bitextual.readerHtml {back, bookId, download}──▶ Read it (its Download ▾ asks the page)
+         ──dala.printHtml──▶ PDF (the browser's print dialog)
+reader notes ──bitextual.readerNotes──▶ exportWords (CSV, .apkg) / exportHighlights (Markdown, CSV)
 ```
 
-- `src/main.ts` holds the page: the three steps, My books, Settings, Download and Share. `src/worker.ts` is a module Worker. It loads the vendored bundles and runs their calls with progress and cancelling. `src/tools.ts` is the page's side of that worker.
+- `src/main.ts` holds the page: the three steps (what you have, what to do, make it), My books, Settings, Download and Share. `src/worker.ts` is a module Worker. It loads the vendored bundles and runs their calls with progress and cancelling. `src/tools.ts` is the page's side of that worker.
 - The shell contains only layout, flow, wiring, settings and tests. It has no code that makes or changes EPUBs.
 - The contract between the shell and the tools is in [docs/contract.md](docs/contract.md). Open requests to the tools, with the shell's current workaround for each, are in [docs/requests.md](docs/requests.md).
 
@@ -80,8 +97,12 @@ The browser tests run the built site with the real vendored tools. Each one runs
 
 - a pasted HN link through to the reader
 - a book translated with OpenRouter and downloaded as footnote and inline EPUBs
-- a book paired with its published translation (over 1,000 pairs)
-- My books: saving, reloading, backups and the storage switch
+- a book paired with its published translation (over 1,000 pairs), and the reader's own Download ▾
+- opening a book: its card, nothing opens, Read it (the reader's one bar, Back), Download as… from the card
+- a bilingual book taken apart (the translation alone, in its language), and a download of some chapters
+- the reader's messages: a download of some chapters made from the reader's page, the Anki deck
+- My books: saving, reloading, backups and the storage switch; Words and Highlights exports (CSV, .apkg, Markdown); Take apart
+- the links queue: reordering and removing rows
 - Send / Share
 - sites that block other websites: the extension detected (page mark or ping), a bookmarklet hand-off remembered (or not, with saving off), the advice for each device, a blocked link's row, "Check it works", and nothing shown for a file
 - the ⓘ notes on the kinds of file

@@ -3,36 +3,13 @@
 What the shell needs from each bundle beyond docs/contract.md and the tools'
 docs/bundle-api.md, and how it works around each until then.
 
-## bitextual.js (pinned 7d80538)
+## bitextual.js (pinned 222da73)
 
-1. **The reader's CSP hashes.** The reader opens in a frame from a `blob:`
-   address, so it runs under the shell's Content-Security-Policy. Please
-   export `readerCsp` = `{ scripts: ["'sha256-…'"], styles: ["'sha256-…'"] }`
-   (or the raw `READER_SCRIPT` / `READER_CSS`).
-   *Meanwhile:* tools/build.ts loads the vendored bundle in Node, makes the
-   reader for test/fixtures/tiny.epub, and hashes its inline script and style
-   (the same for every book). It uses `readerCsp` / `READER_SCRIPT` as soon as
-   they exist.
-2. **`readerHtml(epub, { bookId, back })`.** `bookId`: keep the reading
-   position under a saved book's id. `back: true`: a back control in the
-   reader's own toolbar that does `parent.postMessage("close", "*")`.
-   *Meanwhile:* the shell adds `data-book-id` to the `<html>` tag (as the
-   bitextual site does) and shows its own slim "← Back" bar above the reader.
-   The shell already listens for a `"close"` message.
-3. **Reading position and cover in `library.list()`:** `position` (0–1, or
-   `{ percent, chapter }`) and `cover` (a small data: URL or Blob).
-   *Meanwhile:* the shell reads the reader's `bt:lib:<id>:where` from
-   localStorage (an internal key), and shows the title's first letter when
-   there is no cover.
-4. **Backups without storing:** `library.exportAll(books?)` for a given list of
-   `{ id, title, master, original?, meta }`, and `library.importAll(zip, {
-   store: false })` returning that list. These are needed when "Save my books
-   in this browser" is off and books live only in the worker's memory.
-   *Meanwhile:* with saving off, “Save all books to a file” / “Restore books from a file” say they need
-   saving on.
-5. **Quiet aligner.** hunalign's progress lines ("Reading dictionary…",
-   "Matrix built.") go to `console.error`, hundreds per pairing. Please send
-   them nowhere (or to `console.debug`).
+Nothing open. The earlier requests (the reader's CSP hashes, `readerHtml`'s
+`bookId` and `back`, position and cover in `library.list()`, backups
+without storing, a quiet aligner) are all in the pinned bundle, and the
+shell uses them: the reader runs with its own single bar (Back, Download ▾,
+full screen) and keeps its place, words and highlights under the book's id.
 
 ## dala.js (pinned bfd90e3)
 

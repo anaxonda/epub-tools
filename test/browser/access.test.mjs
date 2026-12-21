@@ -379,7 +379,7 @@ for (const size of sizes) {
 				await page.waitForTimeout(1500);
 				assert.equal(await page.locator("#access").isHidden(), true);
 				await page.setInputFiles("#file", TINY);
-				await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
+				await page.waitForSelector("#book-card:not([hidden])");
 				assert.equal(await page.locator("#access").isHidden(), true);
 				clean(all, calls);
 			} finally {
@@ -393,11 +393,14 @@ for (const size of sizes) {
 			const m = /([\d.]+) (KB|MB)/.exec(text);
 			return m ? Number(m[1]) * (m[2] === "MB" ? 1024 : 1) : Number.NaN;
 		};
+		/** Opens the tiny book and chooses Download as…, which keeps it in My books. */
+		let opened = 0;
 		async function makeTiny(page) {
-			await page.setInputFiles("#file", TINY);
-			await page.waitForFunction(() => /English book/.test(document.querySelector("#summary")?.textContent ?? ""));
-			await page.click("#make");
-			await page.waitForSelector("#result:not([hidden])", { timeout: 60_000 });
+			const name = `tiny-${++opened}.epub`;
+			await page.setInputFiles("#file", { name, mimeType: "application/epub+zip", buffer: await readFile(TINY) });
+			await page.waitForSelector("#book-card:not([hidden])");
+			await page.check('input[name="do"][value="deliver"]', { force: true });
+			await page.waitForSelector("#card-saved:not([hidden])", { timeout: 60_000 });
 		}
 		for (const estimate of [true, false]) {
 			test(`the books' size: on each card and in all, after adding and deleting${estimate ? "" : " (no storage estimate, not persisted)"}`, async () => {

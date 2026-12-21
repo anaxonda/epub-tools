@@ -22,14 +22,14 @@
 </header>
 
 <main>
-<p class="lede">Turn a book or a few web pages into an EPUB: read it here, add a translation, send it to your e-reader. It all happens in this browser; nothing is uploaded.</p>
+<p class="lede">Open a book or a few web pages: read it here, add a translation or take one out, download it in any style or send it to your e-reader. It all happens in this browser; nothing is uploaded.</p>
 <ul class="examples" aria-label="Examples">
 	<li><span>See an example:</span></li>
 	<li><a href="https://anaxonda.github.io/bitextual-epub/examples/candide.html" target="_blank" rel="noopener" id="example-candide"><i>Candide</i>, French with the published English translation</a></li>
 </ul>
 
 <section class="step" id="step-input" aria-labelledby="step-input-title">
-	<h2 id="step-input-title"><span class="num">1</span>What do you want to read?</h2>
+	<h2 id="step-input-title"><span class="num">1</span>What do you have?</h2>
 	<div class="drop" id="drop">
 		<label class="drop-file">
 			<input type="file" id="file" accept=".epub,.html,.htm,.zip,application/epub+zip,text/html,application/zip">
@@ -40,8 +40,13 @@
 		<textarea id="links" rows="2" placeholder="https://… one or more links to articles, posts or discussions" aria-label="Links to web pages" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
 		<div class="links-actions"><button type="button" class="secondary small" id="add-links" hidden>Add</button></div>
 	</div>
-	<div id="chosen" class="chosen" hidden>
-		<span class="chosen-name" id="chosen-name"></span>
+	<div id="book-card" class="book-card" hidden>
+		<div class="cover" id="card-cover" aria-hidden="true"></div>
+		<div class="card-info">
+			<strong id="card-title"></strong>
+			<small id="card-meta"></small>
+			<small id="card-saved" class="card-saved" hidden></small>
+		</div>
 		<button type="button" class="link" id="chosen-clear">Change</button>
 	</div>
 	<ul id="queue" class="queue" aria-label="Pages to put in the book" hidden></ul>
@@ -50,13 +55,17 @@
 	<p id="input-error" class="error" role="alert" hidden></p>
 </section>
 
-<section class="step" id="step-translate" aria-labelledby="step-translate-title">
-	<h2 id="step-translate-title"><span class="num">2</span>Translate?</h2>
-	<p id="already" class="hint" hidden></p>
-	<div class="choices" role="radiogroup" aria-labelledby="step-translate-title" id="choices">
-		<label class="choice"><input type="radio" name="translate" value="none" checked><span><b>No</b><small>Just the book</small></span></label>
-		<label class="choice"><input type="radio" name="translate" value="machine"><span><b>Translate it for me</b><small>Free, or with a language model</small></span></label>
-		<label class="choice"><input type="radio" name="translate" value="published"><span><b>I have the published translation</b><small>Pair it with the book, free</small></span></label>
+<section class="step" id="step-do" aria-labelledby="step-do-title" hidden>
+	<h2 id="step-do-title"><span class="num">2</span>What do you want to do?</h2>
+	<p id="already" class="hint already" hidden></p>
+	<div class="choices" role="radiogroup" aria-labelledby="step-do-title" id="choices">
+		<label class="choice" data-for="file"><input type="radio" name="do" value="read"><span><b>Read it</b><small>Opens the reader here</small></span></label>
+		<label class="choice" data-for="plain"><input type="radio" name="do" value="translate"><span><b>Translate it</b><small>Free, or with a language model</small></span></label>
+		<label class="choice" data-for="plain"><input type="radio" name="do" value="pair"><span><b>Pair with the published translation</b><small>You have it as an EPUB · free</small></span></label>
+		<label class="choice" data-for="bilingual"><input type="radio" name="do" value="apart"><span><b>Take it apart</b><small>The original or the translation alone</small></span></label>
+		<label class="choice" data-for="file"><input type="radio" name="do" value="deliver"><span><b>Download as… / Send</b><small>EPUB, web page or PDF, or to your e-reader</small></span></label>
+		<label class="choice" data-for="links"><input type="radio" name="do" value="book"><span><b>Make a book</b><small>One EPUB of these pages</small></span></label>
+		<label class="choice" data-for="links"><input type="radio" name="do" value="book-translate"><span><b>Make it and translate it</b><small>With a translation of each paragraph</small></span></label>
 	</div>
 
 	<div id="machine" class="panel" hidden>
@@ -88,28 +97,38 @@
 			<datalist id="models"></datalist>
 		</div>
 		<p id="google-note" class="hint">Free, no account. Google may slow down very long books.</p>
-		<details id="chapters-box" class="chapters" hidden>
-			<summary id="chapters-summary">All chapters</summary>
-			<div class="chapter-tools"><button type="button" class="link" id="chapters-all">All</button> · <button type="button" class="link" id="chapters-none">None</button></div>
-			<ul id="chapters"></ul>
-		</details>
-		<p id="estimate" class="hint" aria-live="polite"></p>
-		<button type="button" class="secondary small" id="try">Try a few paragraphs</button>
 	</div>
 
 	<div id="published" class="panel" hidden>
 		<label class="drop small-drop" id="drop-translation">
 			<input type="file" id="translation" accept=".epub,application/epub+zip">
-			<strong id="translation-label">Choose the translation</strong>
+			<strong id="translation-label">Choose the published translation</strong>
 			<small>The same book as an EPUB, in the other language</small>
 		</label>
 		<label class="check"><input type="checkbox" id="fill"> Fill gaps the translation skips with a language model</label>
-		<p class="hint" id="fill-note" hidden>Uses the language model and key under “Translate it for me”.</p>
+		<p class="hint" id="fill-note" hidden>Uses the language model and key under “Translate it”.</p>
 	</div>
-</section>
 
-<section class="step" id="step-make" aria-labelledby="step-make-title">
-	<h2 id="step-make-title"><span class="num">3</span>Make it</h2>
+	<div id="apart" class="panel" hidden>
+		<div class="segmented" role="radiogroup" aria-label="Which part">
+			<label><input type="radio" name="apart" value="original" checked><span id="apart-original">Original only</span></label>
+			<label><input type="radio" name="apart" value="translation"><span id="apart-translation">Translation only</span></label>
+			<label><input type="radio" name="apart" value="both"><span>Both, as two books</span></label>
+		</div>
+	</div>
+
+	<details id="chapters-box" class="chapters" hidden>
+		<summary><span class="chapters-label">Chapters</span> <span id="chapters-summary">All</span> <span aria-hidden="true">▾</span></summary>
+		<div class="chapter-tools"><button type="button" class="link" id="chapters-all">All</button> · <button type="button" class="link" id="chapters-none">None</button></div>
+		<ul id="chapters"></ul>
+	</details>
+	<p id="estimate" class="hint" aria-live="polite"></p>
+	<div class="row-actions" id="try-row" hidden><button type="button" class="secondary small" id="try">Try a few paragraphs</button></div>
+
+	<div id="deliver" class="panel" hidden>
+		<div class="actions" id="deliver-actions"></div>
+	</div>
+
 	<details id="options" class="options">
 		<summary>Options</summary>
 		<div id="opt-links" class="opt-group" hidden>
@@ -131,7 +150,7 @@
 		</div>
 		<div id="opt-translation" class="opt-group" hidden>
 			<label class="field"><span>Show the translation</span><select id="opt-display"><option value="footnote">In popups (footnotes)</option><option value="inline">Underneath each paragraph</option></select></label>
-			<label class="field"><span>Glossary</span><textarea id="opt-glossary" rows="2" placeholder="One per line: word = translation" spellcheck="false"></textarea></label>
+			<label class="field" id="opt-glossary-row"><span>Glossary</span><textarea id="opt-glossary" rows="2" placeholder="One per line: word = translation" spellcheck="false"></textarea></label>
 		</div>
 		<div id="opt-inline" class="opt-group" hidden>
 			<label class="field"><span>Paragraph breaks in translations</span><select id="opt-breaks"><option value="lines">New lines</option><option value="slash">A slash ( / )</option><option value="none">None</option></select></label>
@@ -140,9 +159,13 @@
 			<label class="field"><span>PDF page size</span><select id="opt-page"><option value="a4">A4</option><option value="letter">Letter</option><option value="ereader">E-reader (6 in)</option></select></label>
 		</div>
 	</details>
+</section>
+
+<section class="step" id="step-make" aria-labelledby="step-make-title" hidden>
+	<h2 id="step-make-title"><span class="num">3</span>Make it</h2>
 	<div class="make-row">
 		<button type="button" class="primary big" id="make" disabled>Make it</button>
-		<span id="make-hint" class="hint">Choose a file or paste links first.</span>
+		<span id="make-hint" class="hint"></span>
 	</div>
 	<div id="progress" class="progress" hidden>
 		<div class="bar"><div id="bar"></div></div>
@@ -150,16 +173,11 @@
 	</div>
 	<p id="make-error" class="error" role="alert" hidden></p>
 	<div id="result" class="result" hidden>
-		<div class="result-head">
-			<span class="done">✓</span>
-			<div><strong id="result-title"></strong><small id="result-meta"></small></div>
-		</div>
-		<ul id="report" class="report" hidden></ul>
 		<div id="omitted" class="notice" hidden>
 			<strong id="omitted-title"></strong>
 			<ul id="omitted-list"></ul>
 		</div>
-		<div class="actions" id="result-actions"></div>
+		<ul id="result-books" class="result-books"></ul>
 	</div>
 </section>
 
@@ -169,7 +187,7 @@
 		<span id="books-saved" class="hint small"></span>
 	</div>
 	<ul id="book-list" class="book-list"></ul>
-	<p id="books-empty" class="hint">Books you make appear here.</p>
+	<p id="books-empty" class="hint">Books you open or make appear here.</p>
 	<p id="books-message" class="hint" role="status" aria-live="polite"></p>
 	<p id="books-storage" class="hint small storage" hidden></p>
 	<p id="books-risk" class="hint small storage" hidden>The browser may clear these if space runs low — <button type="button" class="link" id="risk-export">save them to a file</button> to keep a copy.</p>
@@ -270,11 +288,7 @@
 </dialog>
 
 <div id="reader" class="reader" hidden>
-	<div class="reader-bar">
-		<button type="button" class="secondary small" id="reader-close">← Back</button>
-		<span id="reader-title" class="reader-title"></span>
-	</div>
-	<iframe id="reader-frame" title="Reader"></iframe>
+	<iframe id="reader-frame" title="Reader" allow="fullscreen"></iframe>
 </div>
 
 <div id="info-bilingual" class="info-pop" popover aria-labelledby="info-bilingual-title">

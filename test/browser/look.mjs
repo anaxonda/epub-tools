@@ -14,7 +14,7 @@ try {
 		await page.fill("#links", "https://news.ycombinator.com/item?id=1\nhttps://blocked.example.com/a\nhttps://broken.example.org/x");
 		await page.click("#add-links");
 		await page.waitForTimeout(400);
-		await page.check('input[value="machine"]', { force: true });
+		await page.check('input[value="book-translate"]', { force: true });
 		await page.waitForTimeout(300);
 		await page.screenshot({ path: join(out, `look-${browserName}-${size}-links.png`), fullPage: true });
 		await page.click("#open-settings");

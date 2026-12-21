@@ -1,5 +1,5 @@
-// The page: three steps (what to read, translate?, make it), My books and
-// Settings. It only wires things together: every EPUB is made, changed,
+// The page: three steps (what you have, what to do with it, and making a
+// new book when that's what was chosen), My books and Settings. It only wires things together: every EPUB is made, changed,
 // read and stored by the two tool bundles (dala for web pages, bitextual
 // for translations, conversions, the reader and the saved books), run in a
 // worker through tools.ts.
@@ -77,8 +77,10 @@ type FileInput = {
 	name: string;
 	bytes: Uint8Array;
 	info: BookInfo;
-	/** adding a translation to this saved book */
+	/** the saved book it is (opened from My books, or saved when something was chosen) */
 	into?: string;
+	/** saved just now, from this page (shown on the card) */
+	saved?: boolean;
 };
 type LinksInput = { kind: "links" };
 
@@ -205,7 +207,8 @@ async function openFile(file: File) {
 	await chooseFile(file.name, bytes);
 }
 
-async function chooseFile(name: string, bytes: Uint8Array, into?: string) {
+/** A book to do something with: its card, and the choices for it. Nothing opens yet. */
+async function chooseFile(name: string, bytes: Uint8Array, into?: string, then?: Choice) {
 	$("summary").textContent = "Reading the book…";
 	try {
 		const info = await call<BookInfo>("bitextual", "describeEpub", [
@@ -213,10 +216,10 @@ async function chooseFile(name: string, bytes: Uint8Array, into?: string) {
 		]);
 		state.input = { kind: "file", name, bytes, info, into };
 		state.rows = [];
-		$("summary").textContent = describeBook(info);
-		if (info.title) {
-			$("chosen-name").textContent = info.title;
-		}
+		state.translation = undefined;
+		$("translation-label").textContent = "Choose the published translation";
+		$("summary").textContent = "";
+		setChoice(then);
 	} catch (error) {
 		$("summary").textContent = "";
 		showError(
@@ -227,17 +230,67 @@ async function chooseFile(name: string, bytes: Uint8Array, into?: string) {
 		);
 		return;
 	}
-	$("chosen-name").textContent = state.input?.info.title || name;
 	clearResult();
 	render();
+	$("step-do").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 $("chosen-clear").addEventListener("click", () => {
 	state.input = undefined;
 	state.rows = [];
 	$("summary").textContent = "";
+	setChoice(undefined);
 	clearResult();
 	render();
+});
+
+/**
+ * Saves the opened book in My books (once), when something is chosen for
+ * it: its choices are there later too. A book opened from My books is
+ * already there; the same file opened again is found, not saved twice.
+ */
+async function keepOpened(): Promise<string | undefined> {
+	const input = state.input;
+	if (input?.kind !== "file") {
+		return undefined;
+	}
+	if (input.into) {
+		return input.into;
+	}
+	const info = input.info;
+	try {
+		const entries = await call<BookEntry[]>("books", "list", [state.save]);
+		const same = entries.find((e) => e.title === (info.title || input.name) && e.meta?.source === input.name && e.meta?.bytes === input.bytes.length);
+		const id =
+			same?.id ??
+			(await call<string>("books", "put", [
+				state.save,
+				{
+					title: info.title || input.name,
+					master: input.bytes.slice(),
+					meta: { ...metaOf(info), source: input.name, bytes: input.bytes.length },
+				},
+			]));
+		if (state.input === input) {
+			input.into = id;
+			input.saved = true;
+		}
+		void renderBooks();
+		render();
+		return id;
+	} catch (error) {
+		toast(message(error));
+		return undefined;
+	}
+}
+
+const metaOf = (info: BookInfo): BookMeta => ({
+	language: info.language,
+	translationLanguage: info.translationLanguage,
+	author: info.author,
+	kind: info.kind,
+	chapters: info.chapters?.length,
+	machine: info.machine,
 });
 
 // links: pasted, typed, dropped, or handed over by the bookmarklet or the extension
@@ -286,6 +339,7 @@ function addLinks(text: string) {
 function startLinks() {
 	if (state.input?.kind !== "links") {
 		state.input = { kind: "links" };
+		setChoice("book");
 		clearResult();
 	}
 }
@@ -454,16 +508,87 @@ function renderQueue() {
 			retry.addEventListener("click", () => fetchRow(row));
 			text.append(retry);
 		}
-		list.append(
-			el(
-				"li",
-				{ className: cls, title: row.url },
-				el("span", { className: "st", textContent: status, ariaLabel: row.status }),
-				text,
-				remove,
-			),
+		const handle = el("button", {
+			type: "button",
+			className: "grip",
+			title: "Drag to reorder (or Alt+↑/↓)",
+			ariaLabel: `Move ${title}`,
+			textContent: "⋮⋮",
+		});
+		handle.addEventListener("pointerdown", (event) => startDrag(event, row));
+		handle.addEventListener("keydown", (event) => {
+			if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) {
+				return;
+			}
+			event.preventDefault();
+			moveRow(row, state.rows.indexOf(row) + (event.key === "ArrowUp" ? -1 : 1));
+			(document.querySelector(`#queue li[data-url="${CSS.escape(row.url)}"] .grip`) as HTMLElement | null)?.focus();
+		});
+		const li = el(
+			"li",
+			{ className: cls, title: row.url },
+			handle,
+			el("span", { className: "st", textContent: status, ariaLabel: row.status }),
+			text,
+			remove,
 		);
+		li.dataset.url = row.url;
+		list.append(li);
 	}
+	list.classList.toggle("sortable", state.rows.length > 1);
+}
+
+/** The queue's order is the book's order: a row moved to `to`. */
+function moveRow(row: Row, to: number) {
+	const from = state.rows.indexOf(row);
+	const at = Math.max(0, Math.min(state.rows.length - 1, to));
+	if (from < 0 || from === at) {
+		return;
+	}
+	state.rows.splice(from, 1);
+	state.rows.splice(at, 0, row);
+	renderQueue();
+}
+
+/** Dragging a row by its grip, with a mouse or a finger. */
+function startDrag(event: PointerEvent, row: Row) {
+	if (event.button) {
+		return;
+	}
+	event.preventDefault();
+	const list = $("queue");
+	const handle = event.currentTarget as HTMLElement;
+	handle.setPointerCapture?.(event.pointerId);
+	list.classList.add("dragging");
+	const move = (e: PointerEvent) => {
+		const items = [...list.querySelectorAll<HTMLElement>("li")];
+		const over = items.findIndex((item) => {
+			const box = item.getBoundingClientRect();
+			return e.clientY >= box.top && e.clientY < box.bottom;
+		});
+		const from = state.rows.indexOf(row);
+		if (over >= 0 && over !== from) {
+			// move the row itself (not a redraw), so the grip keeps the pointer
+			state.rows.splice(from, 1);
+			state.rows.splice(over, 0, row);
+			const item = items[from] as HTMLElement;
+			const target = items[over] as HTMLElement;
+			list.insertBefore(item, over > from ? target.nextSibling : target);
+		}
+	};
+	const item = handle.closest("li");
+	item?.classList.add("moving");
+	const end = () => {
+		list.classList.remove("dragging");
+		item?.classList.remove("moving");
+		removeEventListener("pointermove", move);
+		removeEventListener("pointerup", end);
+		removeEventListener("pointercancel", end);
+		renderQueue();
+	};
+	addEventListener("pointermove", move);
+	addEventListener("pointerup", end);
+	addEventListener("pointercancel", end);
 }
 
 /** The way in for sites that block other websites, for this browser. */
@@ -538,18 +663,81 @@ addEventListener("scroll", () => {
 	}
 }, { passive: true });
 
-// ------------------------------------------------------------------ step 2: translate?
+// ------------------------------------------------------------------ step 2: what to do with it
 
+type Choice = "read" | "translate" | "pair" | "apart" | "deliver" | "book" | "book-translate";
 const choiceInputs = [
-	...document.querySelectorAll<HTMLInputElement>('input[name="translate"]'),
+	...document.querySelectorAll<HTMLInputElement>('input[name="do"]'),
 ];
-const choice = () =>
-	(choiceInputs.find((input) => input.checked)?.value ?? "none") as
-		| "none"
-		| "machine"
-		| "published";
+const choice = () => choiceInputs.find((input) => input.checked)?.value as Choice | undefined;
+function setChoice(wanted: Choice | undefined) {
+	for (const input of choiceInputs) {
+		input.checked = input.value === wanted;
+	}
+}
+/** The choices that make a new book (and so have a Make it step). */
+const makesBook = (c: Choice | undefined) => c === "translate" || c === "pair" || c === "apart" || c === "book" || c === "book-translate";
+const translating = () => choice() === "translate" || choice() === "book-translate";
 for (const input of choiceInputs) {
-	input.addEventListener("change", () => render());
+	input.addEventListener("change", () => {
+		clearResult();
+		if (state.input?.kind === "file" && input.value !== "read") {
+			// its choices stay at hand in My books
+			void keepOpened();
+		}
+		render();
+		if (input.value === "deliver") {
+			renderDeliver();
+		}
+	});
+	// "Read it" opens the reader, also when it was already the choice
+	input.addEventListener("click", () => {
+		if (input.value === "read") {
+			void readOpened();
+		}
+	});
+}
+
+/** The opened file as a book (the one saved in My books, once it is). */
+function openedItem(): Item | undefined {
+	const input = state.input;
+	if (input?.kind !== "file") {
+		return undefined;
+	}
+	const meta: BookMeta = { ...metaOf(input.info), source: input.name };
+	const title = input.info.title || input.name;
+	return {
+		id: input.into,
+		title,
+		meta,
+		hasOriginal: false,
+		info: input.info,
+		load: async () => ({ id: input.into, title, master: input.bytes, meta }),
+	};
+}
+
+async function readOpened() {
+	if (state.input?.kind !== "file") {
+		return;
+	}
+	await keepOpened();
+	const item = openedItem();
+	if (item) {
+		await openReader(state.input.bytes, item.title, item.id, item);
+	}
+}
+
+/** "Download as… / Send": the formats, and the share sheet, for the opened book. */
+function renderDeliver() {
+	const item = openedItem();
+	const box = $("deliver-actions");
+	if (!item) {
+		box.replaceChildren();
+		return;
+	}
+	const share = shareButton("Send / Share…", async () => prepare(await item.load(), defaultFormat(item.meta)), (error) => toast(message(error)));
+	share.classList.replace("secondary", "primary");
+	box.replaceChildren(downloadMenu(item, true), share);
 }
 
 const target = $<HTMLSelectElement>("target");
@@ -674,8 +862,8 @@ function renderChapters() {
 	const picked = chosenChapters();
 	$("chapters-summary").textContent =
 		picked === undefined
-			? `All ${chapters.length} chapters`
-			: `${picked.length} of ${chapters.length} chapters`;
+			? `All ${chapters.length}`
+			: `${picked.length} of ${chapters.length}`;
 }
 function chosenChapters(): number[] | undefined {
 	const boxes = [...chapterList.querySelectorAll<HTMLInputElement>("input")];
@@ -716,7 +904,7 @@ function scheduleEstimate() {
 }
 async function updateEstimate() {
 	const line = $("estimate");
-	if (choice() !== "machine" || state.input?.kind !== "file") {
+	if (choice() !== "translate" || state.input?.kind !== "file") {
 		line.textContent = "";
 		return;
 	}
@@ -880,16 +1068,19 @@ function readyToMake(): string | undefined {
 		}
 	}
 	const c = choice();
-	if (c === "machine" && needsKey()) {
+	if (!makesBook(c)) {
+		return "Choose what to do in step 2.";
+	}
+	if (translating() && needsKey()) {
 		return "Add a key or connect in step 2.";
 	}
-	if (c === "published" && !state.translation) {
-		return "Choose the translation in step 2.";
+	if (c === "pair" && !state.translation) {
+		return "Choose the published translation in step 2.";
 	}
-	if (c === "published" && $<HTMLInputElement>("fill").checked && needsKey()) {
-		return "Filling gaps needs a key: add one under “Translate it for me”.";
+	if (c === "pair" && $<HTMLInputElement>("fill").checked && needsKey()) {
+		return "Filling gaps needs a key: add one under “Translate it”.";
 	}
-	if (c === "machine" && chosenChapters()?.length === 0) {
+	if ((c === "translate" || c === "pair" || c === "apart") && chosenChapters()?.length === 0) {
 		return "Choose at least one chapter.";
 	}
 	return undefined;
@@ -949,7 +1140,13 @@ async function make() {
 					omitted: made.omitted ?? [],
 				});
 			}
+		} else if (choice() === "apart") {
+			showResult(await takeApart(input, signal));
+			void renderBooks();
+			return;
 		} else {
+			// the opened book is in My books: its translation goes into the same book
+			await keepOpened();
 			sources.push({ title: input.info.title, epub: input.bytes, omitted: [] });
 		}
 		const made: Book[] = [];
@@ -957,14 +1154,14 @@ async function make() {
 			const original = source.epub;
 			let master = original;
 			const c = choice();
-			if (c === "machine" && !isBilingual(input)) {
+			if (translating() && !isBilingual(input)) {
 				master = await call<Uint8Array>(
 					"bitextual",
 					"translate",
 					[original.slice(), translateOptions()],
 					{ long: 1, signal, onProgress: progress("Translating"), onReport },
 				);
-			} else if (c === "published" && state.translation && !isBilingual(input)) {
+			} else if (c === "pair" && state.translation && !isBilingual(input)) {
 				const fill = $<HTMLInputElement>("fill").checked;
 				master = await call<Uint8Array>(
 					"bitextual",
@@ -979,6 +1176,15 @@ async function make() {
 					],
 					{ long: 2, signal, onProgress: progress("Pairing the translation"), onReport },
 				);
+				const wanted = chosenChapters();
+				if (wanted && input.kind === "file") {
+					progress("Keeping the chapters you chose")(0, 0);
+					const paired = await call<BookInfo>("bitextual", "describeEpub", [master.slice()]);
+					const chapters = sameChapters(input.info, paired, wanted);
+					if (chapters.length) {
+						master = await call<Uint8Array>("bitextual", "convert", [master.slice(), { to: "footnote", chapters }]);
+					}
+				}
 			}
 			progress("Saving")(1, 1);
 			const info = await call<BookInfo>("bitextual", "describeEpub", [master.slice()]);
@@ -989,12 +1195,7 @@ async function make() {
 				master,
 				original: master === original ? undefined : original,
 				meta: {
-					language: info.language,
-					translationLanguage: info.translationLanguage,
-					author: info.author,
-					kind: info.kind,
-					chapters: info.chapters?.length,
-					machine: info.machine,
+					...metaOf(info),
 					source: input.kind === "links" ? "web" : input.name,
 					omitted: source.omitted,
 					report,
@@ -1025,6 +1226,45 @@ async function make() {
 	}
 }
 
+/** The chosen chapters of the original, as the paired book numbers them (by place, else by title). */
+function sameChapters(original: BookInfo, paired: BookInfo, wanted: number[]): number[] {
+	if (original.chapters.length === paired.chapters.length) {
+		return wanted;
+	}
+	const titles = new Set(original.chapters.filter((c) => wanted.includes(c.number)).map((c) => c.title.trim()));
+	return paired.chapters.filter((c) => titles.has(c.title.trim())).map((c) => c.number);
+}
+
+/** "Take it apart": the original alone, the translation alone, or both, as new books. */
+async function takeApart(input: FileInput, signal: AbortSignal): Promise<Book[]> {
+	await keepOpened();
+	const which = document.querySelector<HTMLInputElement>('input[name="apart"]:checked')?.value ?? "original";
+	progress("Taking the book apart")(0, 0);
+	const parts = await call<{ original: Uint8Array; translation: Uint8Array }>(
+		"bitextual",
+		"takeApart",
+		[input.bytes.slice(), { chapters: chosenChapters(), paragraphBreaks: breaks() }],
+	);
+	if (signal.aborted) {
+		throw new ToolFailure({ message: "Stopped.", code: "cancelled" });
+	}
+	const made: Book[] = [];
+	const sides = which === "both" ? (["original", "translation"] as const) : ([which] as ("original" | "translation")[]);
+	for (const side of sides) {
+		const master = parts[side];
+		const info = await call<BookInfo>("bitextual", "describeEpub", [master.slice()]);
+		const book: Book = {
+			title: info.title || input.info.title,
+			master,
+			meta: { ...metaOf(info), source: input.name, part: side },
+		};
+		progress("Saving")(1, 1);
+		book.id = await call<string>("books", "put", [state.save, { title: book.title, master: book.master, meta: book.meta }]);
+		made.push(book);
+	}
+	return made;
+}
+
 const isBilingual = (input: FileInput | LinksInput) =>
 	input.kind === "file" &&
 	(input.info.kind === "footnote" || input.info.kind === "inline" || Boolean(input.info.translationLanguage));
@@ -1045,20 +1285,22 @@ function friendly(error: unknown): string {
 function clearResult() {
 	state.result = undefined;
 	$("result").hidden = true;
+	$("result-books").replaceChildren();
 	showError("make-error", undefined);
 }
 
+/** "Gustave Flaubert · French + English · 33 chapters". */
 function bookMetaLine(meta: BookMeta | undefined): string {
 	const parts: string[] = [];
+	if (meta?.author) {
+		parts.push(String(meta.author));
+	}
 	const lang = languageName(meta?.language);
 	const other = languageName(meta?.translationLanguage);
 	if (lang && other) {
-		parts.push(`${lang} · ${other}`);
+		parts.push(`${lang} + ${other}`);
 	} else if (lang) {
 		parts.push(lang);
-	}
-	if (meta?.author) {
-		parts.push(String(meta.author));
 	}
 	if (meta?.chapters && Number(meta.chapters) > 1) {
 		parts.push(`${meta.chapters} chapters`);
@@ -1069,11 +1311,10 @@ function bookMetaLine(meta: BookMeta | undefined): string {
 const omittedWhat = (what: string) =>
 	({ article: "The linked article", page: "A page", images: "Pictures" })[what] ?? what.charAt(0).toUpperCase() + what.slice(1);
 
+/** The result card: each new book with Read it, Download ▾ and Send / Share…; all are in My books. */
 function showResult(books: Book[]) {
 	const box = $("result");
 	box.hidden = false;
-	const actions = $("result-actions");
-	actions.replaceChildren();
 	const omitted = books.flatMap((book) => (book.meta.omitted as Omitted[]) ?? []);
 	$("omitted").hidden = !omitted.length;
 	if (omitted.length) {
@@ -1087,30 +1328,44 @@ function showResult(books: Book[]) {
 			),
 		);
 	}
-	if (books.length > 1) {
-		$("result-title").textContent = `${books.length} books made`;
-		$("result-meta").textContent = state.save ? "They're in My books below." : "They're in My books below, until you close this tab.";
-		return;
-	}
-	const book = books[0] as Book;
-	state.result = book;
-	$("result-title").textContent = book.title;
-	$("result-meta").textContent = [bookMetaLine(book.meta), formatSize(book.master.length)].filter(Boolean).join(" · ");
-	const report = (book.meta.report as string[] | undefined) ?? [];
-	$("report").hidden = !report.length;
-	$("report").replaceChildren(...report.map((line) => el("li", { textContent: line })));
-	actions.append(...bookActions(itemOf(book), true));
+	state.result = books[0];
+	const saved = state.save ? "Saved to My books" : "In My books until you close this tab";
+	$("result-books").replaceChildren(
+		...books.map((book) => {
+			const report = (book.meta.report as string[] | undefined) ?? [];
+			const meta = [bookMetaLine(book.meta), formatSize(byteSize(book.master))].filter(Boolean).join(" · ");
+			const li = el(
+				"li",
+				{ className: "result-book" },
+				el(
+					"div",
+					{ className: "result-head" },
+					el("span", { className: "done", textContent: "✓", ariaHidden: "true" }),
+					el("div", {}, el("strong", { className: "result-title", textContent: book.title }), el("small", { className: "result-meta", textContent: meta }), el("small", { className: "result-saved", textContent: saved })),
+				),
+			);
+			if (report.length) {
+				li.append(el("ul", { className: "report" }, ...report.map((line) => el("li", { textContent: line }))));
+			}
+			li.append(el("div", { className: "actions" }, ...bookActions(itemOf(book), books.length === 1)));
+			return li;
+		}),
+	);
 	box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+const byteSize = (bytes: Uint8Array | string) => (typeof bytes === "string" ? new TextEncoder().encode(bytes).length : bytes.length);
+
 // ------------------------------------------------------------------ reading, downloading, sharing
 
-/** A made or saved book, its bytes loaded only when needed. */
+/** A made, opened or saved book, its bytes loaded only when needed. */
 type Item = {
 	id?: string;
 	title: string;
 	meta: BookMeta;
 	hasOriginal: boolean;
+	/** its chapters, once known */
+	info?: BookInfo;
 	load: () => Promise<Book>;
 };
 const itemOf = (book: Book): Item => ({
@@ -1121,27 +1376,126 @@ const itemOf = (book: Book): Item => ({
 	load: async () => book,
 });
 
+type Format = "footnote" | "inline" | "plain" | "translation" | "reader-html" | "pdf" | "original";
+const FORMATS: Format[] = ["footnote", "inline", "plain", "translation", "reader-html", "pdf", "original"];
+type Making = { chapters?: number[]; breaks?: string; from?: string };
+
+const bilingual = (meta: BookMeta) =>
+	Boolean(meta.translationLanguage) || meta.kind === "footnote" || meta.kind === "inline";
+
+function defaultFormat(meta: BookMeta): Format {
+	return bilingual(meta) ? display() : "plain";
+}
+
+/** Download as…: every style the book can have. */
+function formats(item: Item): { format: Format; label: string; note: string }[] {
+	const list: { format: Format; label: string; note: string }[] = [];
+	if (bilingual(item.meta)) {
+		const footnote = { format: "footnote" as Format, label: "EPUB, translation in popups", note: "Kobo, KOReader, Apple Books" };
+		const inline = { format: "inline" as Format, label: "EPUB, translation underneath", note: "Any e-reader, Kindle" };
+		list.push(...(display() === "inline" ? [inline, footnote] : [footnote, inline]));
+		list.push({ format: "plain", label: "EPUB, original only", note: languageName(item.meta.language) || "Without the translation" });
+		list.push({ format: "translation", label: "EPUB, translation only", note: languageName(item.meta.translationLanguage) || "Without the original" });
+	} else {
+		list.push({ format: "plain", label: "EPUB", note: "For any e-reader" });
+	}
+	list.push({ format: "reader-html", label: "Web page (.html)", note: "Opens in any browser, offline" });
+	list.push({ format: "pdf", label: "PDF", note: "Through the print dialog" });
+	if (item.hasOriginal) {
+		list.push({ format: "original", label: "Original file", note: "As opened or first made" });
+	}
+	return list;
+}
+
+/** "ch. 2–4", "ch. 1, 3, 7", "12 chapters": for a file name. */
+function chapterNote(chapters: number[]): string {
+	const sorted = [...chapters].sort((a, b) => a - b);
+	const first = sorted[0] ?? 0;
+	const last = sorted.at(-1) ?? 0;
+	if (sorted.length === last - first + 1) {
+		return first === last ? `ch. ${first}` : `ch. ${first}–${last}`;
+	}
+	return sorted.length <= 4 ? `ch. ${sorted.join(", ")}` : `${sorted.length} chapters`;
+}
+
+async function prepare(book: Book, format: Format, making: Making = {}): Promise<Prepared> {
+	const { chapters } = making;
+	const paragraphBreaks = making.breaks ?? breaks();
+	const source: Uint8Array | string = chapters && making.from ? making.from : book.master;
+	const copy = () => (typeof source === "string" ? source : source.slice());
+	const two = bilingual(book.meta);
+	const some = chapters ? ` (${chapterNote(chapters)})` : "";
+	const base = fileBase(book.title);
+	switch (format) {
+		case "footnote":
+		case "inline":
+		case "plain":
+		case "translation": {
+			const asIs = format === "plain" && !two && !chapters && book.meta.kind !== "reader-html" && typeof source !== "string";
+			const bytes = asIs ? (source as Uint8Array) : await call<Uint8Array>("bitextual", "convert", [copy(), { to: format, paragraphBreaks, chapters }]);
+			const suffix = two
+				? { footnote: "", inline: " (inline)", plain: " (original)", translation: ` (${languageName(book.meta.translationLanguage) || "translation"})` }[format]
+				: "";
+			return { blob: new Blob([bytes as BlobPart], { type: MEDIA_EPUB }), name: `${base}${suffix}${some}.epub`, title: book.title };
+		}
+		case "reader-html": {
+			const html = await call<string>("bitextual", "convert", [copy(), { to: "reader-html", chapters }]);
+			return { blob: new Blob([html], { type: "text/html" }), name: `${base}${some}.html`, title: book.title };
+		}
+		case "original": {
+			const bytes = book.original ?? book.master;
+			return { blob: new Blob([bytes as BlobPart], { type: MEDIA_EPUB }), name: `${base} (original file).epub`, title: book.title };
+		}
+		default:
+			throw new Error("Choose PDF from the Download menu.");
+	}
+}
+
 /** One download, from a menu here or the reader's own Download ▾. */
-async function downloadAs(item: Item, format: Format) {
+async function downloadAs(item: Item, format: Format, making: Making = {}) {
 	try {
 		const book = await item.load();
 		if (format === "pdf") {
-			await printPdf(book);
+			await printPdf(book, making);
 			return;
 		}
-		const prepared = await prepare(book, format);
+		if (format !== "original" && (making.chapters || format !== "plain" || bilingual(book.meta))) {
+			toast("Making the file…");
+		}
+		const prepared = await prepare(book, format, making);
 		saveFile(prepared.blob, prepared.name);
 	} catch (error) {
 		toast(message(error));
 	}
 }
 
-/** The actions for a made or saved book: Read now, Download ▾, Send / Share…. */
+/** PDF: dala's print pages, shown in print.html, then the browser's print dialog. */
+async function printPdf(book: Book, making: Making = {}) {
+	const { chapters } = making;
+	const source = chapters && making.from ? making.from : book.master;
+	const copy = () => (typeof source === "string" ? source : source.slice());
+	const epub =
+		bilingual(book.meta)
+			? await call<Uint8Array>("bitextual", "convert", [copy(), { to: "inline", paragraphBreaks: making.breaks ?? breaks(), chapters }])
+			: chapters || typeof source === "string" || book.meta.kind === "reader-html"
+				? await call<Uint8Array>("bitextual", "convert", [copy(), { to: "plain", chapters }])
+				: (source as Uint8Array);
+	toast("Preparing the pages to print…");
+	const html = await call<string>("dala", "printHtml", [epub.slice(), pageSize(), {}], { long: 2 });
+	document.querySelector("iframe.print-frame")?.remove();
+	const frame = el("iframe", { className: "print-frame", title: "Print", src: "print.html" });
+	frame.setAttribute("aria-hidden", "true");
+	document.body.append(frame);
+	await new Promise((ok) => frame.addEventListener("load", ok, { once: true }));
+	frame.contentWindow?.postMessage({ print: html }, location.origin);
+}
+
+/** The actions for a made or saved book: Read it, Download ▾, Send / Share…. */
 function bookActions(item: Item, primary: boolean): HTMLElement[] {
 	const read = el("button", {
 		type: "button",
 		className: primary ? "primary" : "secondary",
-		textContent: primary ? "Read now" : "Read",
+		textContent: primary ? "Read it" : "Read",
 	});
 	read.addEventListener("click", async () => {
 		try {
@@ -1159,102 +1513,97 @@ function bookActions(item: Item, primary: boolean): HTMLElement[] {
 	return [read, downloadMenu(item), share];
 }
 
-type Format = "footnote" | "inline" | "plain" | "reader-html" | "pdf" | "original";
-
-const bilingual = (meta: BookMeta) =>
-	Boolean(meta.translationLanguage) || meta.kind === "footnote" || meta.kind === "inline";
-
-function defaultFormat(meta: BookMeta): Format {
-	return bilingual(meta) ? display() : "plain";
-}
-
-function formats(item: Item): { format: Format; label: string; note: string }[] {
-	const list: { format: Format; label: string; note: string }[] = [];
-	if (bilingual(item.meta)) {
-		const footnote = { format: "footnote" as Format, label: "EPUB, translation in popups", note: "Kobo, KOReader, Apple Books" };
-		const inline = { format: "inline" as Format, label: "EPUB, translation underneath", note: "Any e-reader, Kindle" };
-		list.push(...(display() === "inline" ? [inline, footnote] : [footnote, inline]));
-		list.push({ format: "plain", label: "EPUB, original only", note: "Without the translation" });
-	} else {
-		list.push({ format: "plain", label: "EPUB", note: "For any e-reader" });
+/** A book's chapters (described once, from its bytes). */
+async function chaptersOf(item: Item): Promise<BookInfo["chapters"]> {
+	if (!item.info) {
+		const book = await item.load();
+		item.info = await call<BookInfo>("bitextual", "describeEpub", [typeof book.master === "string" ? book.master : book.master.slice()]);
 	}
-	list.push({ format: "reader-html", label: "Web page (.html)", note: "Opens in any browser, offline" });
-	list.push({ format: "pdf", label: "PDF", note: "Through the print dialog" });
-	if (item.hasOriginal) {
-		list.push({ format: "original", label: "Original", note: "As uploaded or first made" });
-	}
-	return list;
-}
-
-async function prepare(book: Book, format: Format): Promise<Prepared> {
-	const base = fileBase(book.title);
-	switch (format) {
-		case "footnote":
-		case "inline":
-		case "plain": {
-			const bytes =
-				format === "plain" && !bilingual(book.meta)
-					? book.master
-					: await call<Uint8Array>("bitextual", "convert", [
-							book.master.slice(),
-							{ to: format, paragraphBreaks: breaks() },
-						]);
-			const suffix = bilingual(book.meta) ? { footnote: "", inline: " (inline)", plain: " (original)" }[format] : "";
-			return { blob: new Blob([bytes as BlobPart], { type: MEDIA_EPUB }), name: `${base}${suffix}.epub`, title: book.title };
-		}
-		case "reader-html": {
-			const html = await call<string>("bitextual", "readerHtml", [book.master.slice(), {}]);
-			return { blob: new Blob([html], { type: "text/html" }), name: `${base}.html`, title: book.title };
-		}
-		case "original": {
-			const bytes = book.original ?? book.master;
-			return { blob: new Blob([bytes as BlobPart], { type: MEDIA_EPUB }), name: `${base} (original).epub`, title: book.title };
-		}
-		default:
-			throw new Error("Choose PDF from the Download menu.");
-	}
-}
-
-/** PDF: dala's print pages, shown in print.html, then the browser's print dialog. */
-async function printPdf(book: Book) {
-	const epub = bilingual(book.meta)
-		? await call<Uint8Array>("bitextual", "convert", [book.master.slice(), { to: "inline", paragraphBreaks: breaks() }])
-		: book.master;
-	toast("Preparing the pages to print…");
-	const html = await call<string>("dala", "printHtml", [epub.slice(), pageSize(), {}], { long: 2 });
-	document.querySelector("iframe.print-frame")?.remove();
-	const frame = el("iframe", { className: "print-frame", title: "Print", src: "print.html" });
-	frame.setAttribute("aria-hidden", "true");
-	document.body.append(frame);
-	await new Promise((ok) => frame.addEventListener("load", ok, { once: true }));
-	frame.contentWindow?.postMessage({ print: html }, location.origin);
+	return item.info.chapters ?? [];
 }
 
 let menuCount = 0;
-function downloadMenu(item: Item): HTMLElement {
+/** Download ▾: every format, and Chapters (all, or the ones ticked) for them. */
+function downloadMenu(item: Item, primary = false): HTMLElement {
 	const template = $<HTMLTemplateElement>("download-menu");
 	const menu = (template.content.firstElementChild as HTMLDetailsElement).cloneNode(true) as HTMLDetailsElement;
+	const summary = menu.querySelector("summary") as HTMLElement;
+	if (primary) {
+		summary.classList.replace("secondary", "primary");
+		summary.firstChild!.textContent = "Download as… ";
+	}
 	const list = menu.querySelector(".menu-list") as HTMLElement;
 	list.id = `menu-${++menuCount}`;
+	// the chapters: all, until some are ticked
+	let picked: number[] | undefined;
+	const pickedLabel = el("b", { textContent: "All" });
+	const chapterToggle = el("button", { type: "button", className: "menu-chapters" }, "Chapters: ", pickedLabel, el("span", { ariaHidden: "true", textContent: " ▾" }));
+	chapterToggle.setAttribute("aria-expanded", "false");
+	const chapterList = el("div", { className: "menu-chapter-list" });
+	chapterList.hidden = true;
+	const relabel = (boxes: HTMLInputElement[]) => {
+		const ticked = boxes.filter((box) => box.checked).map((box) => Number(box.value));
+		picked = ticked.length === boxes.length ? undefined : ticked;
+		pickedLabel.textContent = picked === undefined ? `All ${boxes.length}` : `${picked.length} of ${boxes.length}`;
+		for (const option of list.querySelectorAll<HTMLButtonElement>("[data-format]")) {
+			option.disabled = picked?.length === 0 && option.dataset.format !== "original";
+		}
+	};
+	chapterToggle.addEventListener("click", async () => {
+		if (!chapterList.childElementCount) {
+			try {
+				const chapters = await chaptersOf(item);
+				const boxes = chapters.map((chapter, index) => el("input", { type: "checkbox", checked: true, value: String(chapter.number ?? index + 1) }));
+				const all = el("button", { type: "button", className: "link", textContent: "All" });
+				const none = el("button", { type: "button", className: "link", textContent: "None" });
+				all.addEventListener("click", () => {
+					for (const box of boxes) box.checked = true;
+					relabel(boxes);
+				});
+				none.addEventListener("click", () => {
+					for (const box of boxes) box.checked = false;
+					relabel(boxes);
+				});
+				chapterList.append(
+					el("div", { className: "chapter-tools" }, all, " · ", none),
+					el(
+						"ul",
+						{},
+						...chapters.map((chapter, index) =>
+							el("li", {}, el("label", {}, boxes[index] as HTMLInputElement, el("span", { textContent: chapter.title || `Chapter ${index + 1}` }), el("small", { textContent: `${chapter.paragraphs} ¶` }))),
+						),
+					),
+				);
+				chapterList.addEventListener("change", () => relabel(boxes));
+				relabel(boxes);
+			} catch (error) {
+				toast(message(error));
+				return;
+			}
+		}
+		chapterList.hidden = !chapterList.hidden;
+		chapterToggle.setAttribute("aria-expanded", String(!chapterList.hidden));
+	});
 	menu.addEventListener("toggle", () => {
 		if (!menu.open) {
 			return;
 		}
-		list.replaceChildren(
-			...formats(item).map(({ format, label, note }) => {
-				const option = el("button", { type: "button", role: "menuitem" }, label, el("small", { textContent: note }));
-				option.dataset.format = format;
-				option.addEventListener("click", async () => {
-					menu.open = false;
-					await downloadAs(item, format);
-				});
-				return option;
-			}),
-		);
+		const options = formats(item).map(({ format, label, note }) => {
+			const option = el("button", { type: "button", role: "menuitem" }, label, el("small", { textContent: note }));
+			option.dataset.format = format;
+			option.disabled = picked?.length === 0 && format !== "original";
+			option.addEventListener("click", async () => {
+				menu.open = false;
+				await downloadAs(item, format, { chapters: format === "original" ? undefined : picked });
+			});
+			return option;
+		});
+		const many = Number(item.meta.chapters ?? item.info?.chapters.length ?? 0) > 1;
+		list.replaceChildren(...options, ...(many ? [chapterToggle, chapterList] : []));
 		// open upwards when there's no room below
 		const box = menu.getBoundingClientRect();
-		menu.classList.toggle("up", window.innerHeight - box.bottom < 340 && box.top > 340);
-		menu.classList.toggle("right", window.innerWidth - box.left < 250);
+		menu.classList.toggle("up", window.innerHeight - box.bottom < 380 && box.top > 380);
+		menu.classList.toggle("right", window.innerWidth - box.left < 260);
 	});
 	return menu;
 }
@@ -1274,30 +1623,112 @@ document.addEventListener("keydown", (event) => {
 	}
 });
 
-// the reader, over the page
+/** A small menu of a few actions (Words ▾, Highlights ▾). */
+function smallMenu(label: string, items: { label: string; run: () => void }[]): HTMLElement {
+	const template = $<HTMLTemplateElement>("download-menu");
+	const menu = (template.content.firstElementChild as HTMLDetailsElement).cloneNode(true) as HTMLDetailsElement;
+	(menu.querySelector("summary") as HTMLElement).firstChild!.textContent = `${label} `;
+	const list = menu.querySelector(".menu-list") as HTMLElement;
+	list.classList.add("narrow");
+	list.append(
+		...items.map((item) => {
+			const button = el("button", { type: "button", role: "menuitem", textContent: item.label });
+			button.addEventListener("click", () => {
+				menu.open = false;
+				item.run();
+			});
+			return button;
+		}),
+	);
+	menu.addEventListener("toggle", () => {
+		if (menu.open) {
+			const box = menu.getBoundingClientRect();
+			menu.classList.toggle("up", window.innerHeight - box.bottom < 160 && box.top > 160);
+			menu.classList.toggle("right", window.innerWidth - box.left < 200);
+		}
+	});
+	return menu;
+}
+
+// ---- words and highlights the reader kept for a book
+
+/** How many words and highlights the reader kept for a book (read from where it keeps them). */
+function notesCount(id: string): { words: number; highlights: number } {
+	const count = (key: string) => {
+		try {
+			const list = JSON.parse(localStorage.getItem(`bt:lib:${id}:${key}`) ?? "[]");
+			return Array.isArray(list) ? list.length : 0;
+		} catch {
+			return 0;
+		}
+	};
+	return { words: count("words"), highlights: count("hl") };
+}
+
+async function exportWordsFile(id: string, title: string, format: "csv" | "apkg") {
+	try {
+		const bt = await onPage("bitextual");
+		const words = bt.readerNotes(id).words ?? [];
+		if (!words.length) {
+			toast("No looked-up words for this book yet.");
+			return;
+		}
+		const made = await bt.exportWords(words, { format, deck: `${title} · words` });
+		const type = format === "csv" ? "text/csv" : "application/octet-stream";
+		saveFile(new Blob([made as BlobPart], { type }), `${fileBase(title)} words.${format}`);
+	} catch (error) {
+		toast(message(error));
+	}
+}
+
+async function exportHighlightsFile(id: string, title: string, format: "markdown" | "csv") {
+	try {
+		const bt = await onPage("bitextual");
+		const highlights = bt.readerNotes(id).highlights ?? [];
+		if (!highlights.length) {
+			toast("No highlights for this book yet.");
+			return;
+		}
+		const made = String(await bt.exportHighlights(highlights, { format, title }));
+		const type = format === "csv" ? "text/csv" : "text/markdown";
+		saveFile(new Blob([made], { type }), `${fileBase(title)} highlights.${format === "csv" ? "csv" : "md"}`);
+	} catch (error) {
+		toast(message(error));
+	}
+}
+
+// the reader, over the page: its own bar (Back, Download ▾, full screen) does the rest
 let readerUrl: string | undefined;
 let readerItem: Item | undefined;
-async function openReader(epub: Uint8Array, title: string, id?: string, item?: Item) {
+let readerHtmlText: string | undefined;
+let readerBookId: string | undefined;
+async function openReader(epub: Uint8Array | string, title: string, id?: string, item?: Item) {
 	try {
-		// with a book behind it, the reader gets its own Download ▾ (the files are made here)
-		const options = item ? { download: { formats: formats(item).map((f) => f.format) } } : {};
-		let html = await call<string>("bitextual", "readerHtml", [epub.slice(), options]);
+		// the reader keeps its place, words and highlights under the saved book's id
+		const bookId = id && state.save ? id.replace(/[^\w-]/g, "") : undefined;
+		const options: Record<string, unknown> = { back: true, bookId };
+		if (item) {
+			// its Download ▾ asks; the files are made here
+			options.download = { formats: formats(item).map((f) => f.format), chapters: true, anki: Boolean(bookId) };
+		}
+		const html = await call<string>("bitextual", "readerHtml", [typeof epub === "string" ? epub : epub.slice(), options]);
 		readerItem = item;
+		readerHtmlText = html;
+		readerBookId = bookId;
 		if (id && state.save) {
-			// the reader keeps its place under the saved book's id
-			html = html.replace(/<html(\s|>)/u, `<html data-book-id="${id.replace(/[^\w-]/g, "")}"$1`);
 			void call("books", "touch", [state.save, id]).catch(() => {});
 		}
 		if (readerUrl) {
 			URL.revokeObjectURL(readerUrl);
 		}
 		readerUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-		$<HTMLIFrameElement>("reader-frame").src = readerUrl;
-		$("reader-title").textContent = title;
+		const frame = $<HTMLIFrameElement>("reader-frame");
+		frame.src = readerUrl;
+		frame.title = `Reader: ${title}`;
 		$("reader").hidden = false;
 		document.body.style.overflow = "hidden";
 		history.pushState({ reader: true }, "");
-		$("reader-close").focus();
+		frame.focus();
 	} catch (error) {
 		toast(message(error));
 	}
@@ -1310,29 +1741,49 @@ function closeReader(fromHistory = false) {
 	document.body.style.overflow = "";
 	$<HTMLIFrameElement>("reader-frame").src = "about:blank";
 	readerItem = undefined;
+	readerHtmlText = undefined;
+	readerBookId = undefined;
 	if (readerUrl) {
 		URL.revokeObjectURL(readerUrl);
 		readerUrl = undefined;
+	}
+	if (document.fullscreenElement) {
+		void document.exitFullscreen?.().catch(() => {});
 	}
 	if (!fromHistory && history.state?.reader) {
 		history.back();
 	}
 	void renderBooks();
 }
-$("reader-close").addEventListener("click", () => closeReader());
 window.addEventListener("popstate", () => closeReader(true));
 window.addEventListener("message", (event) => {
-	// the reader's own back button
+	// only the reader's own messages: Back, Download ▾, the Anki deck
 	if (event.source !== $<HTMLIFrameElement>("reader-frame").contentWindow) {
 		return;
 	}
-	if (event.data === "close" || event.data?.type === "close") {
+	const data = event.data as { type?: string; format?: string; paragraphBreaks?: string; chapters?: unknown } | string;
+	if (data === "close" || (typeof data === "object" && data?.type === "close")) {
 		closeReader();
-	} else if (event.data?.type === "download" && readerItem) {
-		const format = event.data.format as Format;
-		if (formats(readerItem).some((f) => f.format === format)) {
-			void downloadAs(readerItem, format);
+		return;
+	}
+	if (typeof data !== "object" || !data) {
+		return;
+	}
+	if (data.type === "download" && readerItem) {
+		const format = data.format as Format;
+		if (!FORMATS.includes(format) || !formats(readerItem).some((f) => f.format === format)) {
+			return;
 		}
+		const breaksWanted = ["lines", "slash", "none"].includes(String(data.paragraphBreaks)) ? String(data.paragraphBreaks) : undefined;
+		const chapters = Array.isArray(data.chapters) ? data.chapters.map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined;
+		// some chapters: the reader numbers them, so the file is made from the reader's page
+		void downloadAs(readerItem, format, {
+			breaks: breaksWanted,
+			chapters: chapters?.length && format !== "original" ? chapters : undefined,
+			from: readerHtmlText,
+		});
+	} else if (data.type === "export-words" && readerBookId && readerItem) {
+		void exportWordsFile(readerBookId, readerItem.title, data.format === "csv" ? "csv" : "apkg");
 	}
 });
 document.addEventListener("keydown", (event) => {
@@ -1434,22 +1885,35 @@ async function renderBooks() {
 				},
 			};
 			const actions = el("div", { className: "actions" }, ...bookActions(item, false));
-			if (!bilingual(meta)) {
-				const add = el("button", { type: "button", className: "secondary", textContent: "Add translation" });
-				add.addEventListener("click", async () => {
-					const full = await item.load().catch((error) => toast(message(error)));
-					if (!full) {
-						return;
-					}
-					await chooseFile(full.title, full.original ?? full.master, full.id);
-					const machine = choiceInputs.find((input) => input.value === "machine");
-					if (machine) {
-						machine.checked = true;
-					}
-					render();
-					$("step-translate").scrollIntoView({ behavior: "smooth", block: "start" });
-				});
-				actions.append(add);
+			// Translate… (a book without a translation) or Take apart (one with): in steps 1 and 2
+			const two = bilingual(meta);
+			const more = el("button", { type: "button", className: "secondary", textContent: two ? "Take apart" : "Translate…" });
+			more.addEventListener("click", async () => {
+				const full = await item.load().catch((error) => toast(message(error)));
+				if (!full) {
+					return;
+				}
+				await chooseFile(meta.source && meta.source !== "web" ? String(meta.source) : full.title, two ? full.master : (full.original ?? full.master), full.id, two ? "apart" : "translate");
+				$("step-do").scrollIntoView({ behavior: "smooth", block: "start" });
+			});
+			actions.append(more);
+			// what the reader kept: looked-up words and highlights
+			const notes = notesCount(entry.id);
+			if (notes.words) {
+				actions.append(
+					smallMenu(`Words (${notes.words})`, [
+						{ label: "CSV (spreadsheet)", run: () => void exportWordsFile(entry.id, entry.title, "csv") },
+						{ label: "Anki deck (.apkg)", run: () => void exportWordsFile(entry.id, entry.title, "apkg") },
+					]),
+				);
+			}
+			if (notes.highlights) {
+				actions.append(
+					smallMenu(`Highlights (${notes.highlights})`, [
+						{ label: "Markdown", run: () => void exportHighlightsFile(entry.id, entry.title, "markdown") },
+						{ label: "CSV (spreadsheet)", run: () => void exportHighlightsFile(entry.id, entry.title, "csv") },
+					]),
+				);
 			}
 			const remove = el("button", { type: "button", className: "danger", textContent: "Delete" });
 			remove.addEventListener("click", async () => {
@@ -1496,8 +1960,8 @@ async function renderBooks() {
 	);
 	$("books-empty").hidden = entries.length > 0;
 	$("books-empty").textContent = state.save
-		? "Books you make appear here, saved in this browser."
-		: "Books you make appear here until you close this tab.";
+		? "Books you open or make appear here, saved in this browser."
+		: "Books you open or make appear here until you close this tab.";
 	$("books-saved").textContent = state.save ? "Saved in this browser" : "Not saved: closing the tab clears them";
 	$("export").hidden = entries.length === 0;
 	void renderStorage(entries.length, Object.values(sizes).reduce((a, b) => a + b, 0));
@@ -1761,10 +2225,20 @@ declare const __VERSION__: string;
 
 function render() {
 	const input = state.input;
-	// step 1
-	const file = input?.kind === "file";
-	$("drop").hidden = file;
-	$("chosen").hidden = !file;
+	const file = input?.kind === "file" ? input : undefined;
+	const two = Boolean(input && isBilingual(input));
+	// step 1: the drop zone, or the book's card, or the queue
+	$("drop").hidden = Boolean(file);
+	$("book-card").hidden = !file;
+	if (file) {
+		const info = file.info;
+		const title = info.title || file.name;
+		$("card-title").textContent = title;
+		$("card-cover").textContent = title.trim().charAt(0).toUpperCase();
+		$("card-meta").textContent = [bookMetaLine(metaOf(info)), formatSize(file.bytes.length)].filter(Boolean).join(" · ");
+		$("card-saved").hidden = !file.into;
+		$("card-saved").textContent = file.saved ? (state.save ? "✓ Saved to My books" : "✓ In My books (this tab)") : "In My books";
+	}
 	renderQueue();
 	renderAccess();
 	if (input?.kind === "links") {
@@ -1772,37 +2246,38 @@ function render() {
 	} else if (!input) {
 		$("summary").textContent = "";
 	}
-	$("step-input").classList.toggle("ready", Boolean(input) && !readyToMake()?.startsWith("Loading") && !readyToMake()?.startsWith("None") && !readyToMake()?.startsWith("Choose a file"));
+	$("step-input").classList.toggle("ready", Boolean(file) || (input?.kind === "links" && state.rows.some((row) => row.status === "ok")));
 
-	// step 2
-	const two = input && isBilingual(input);
-	const published = choiceInputs.find((i) => i.value === "published") as HTMLInputElement;
-	(published.closest(".choice") as HTMLElement).hidden = input?.kind === "links";
-	if (input?.kind === "links" && published.checked) {
-		(choiceInputs[0] as HTMLInputElement).checked = true;
-	}
-	for (const i of choiceInputs) {
-		i.disabled = Boolean(two) && i.value !== "none";
-	}
-	if (two && choice() !== "none") {
-		(choiceInputs[0] as HTMLInputElement).checked = true;
+	// step 2: what to do, for this kind of thing
+	$("step-do").hidden = !input;
+	for (const input_ of choiceInputs) {
+		const label = input_.closest(".choice") as HTMLElement;
+		const kind = label.dataset.for;
+		const shown =
+			kind === "links" ? input?.kind === "links" : kind === "file" ? Boolean(file) : kind === "plain" ? Boolean(file) && !two : kind === "bilingual" ? two : false;
+		label.hidden = !shown;
+		if (!shown && input_.checked) {
+			input_.checked = false;
+		}
 	}
 	$("already").hidden = !two;
-	if (two && input?.kind === "file") {
-		$("already").textContent = `This book already has ${input.info.translationLanguage ? `its ${languageName(input.info.translationLanguage)} translation` : "a translation"}.`;
+	if (two && file) {
+		$("already").textContent = `${describeBook(file.info)}.`;
 	}
-	$("choices").hidden = Boolean(two);
 	const c = choice();
-	$("machine").hidden = c !== "machine";
-	$("published").hidden = c !== "published";
-	const p = provider.value;
-	const usesModel = c === "machine" ? p !== "google" : c === "published" && $<HTMLInputElement>("fill").checked;
-	if (c === "published" && $<HTMLInputElement>("fill").checked && p === "google") {
-		// filling gaps needs a language model: show the choice there
+	$("step-do").classList.toggle("ready", Boolean(c));
+	$("machine").hidden = !translating();
+	$("published").hidden = c !== "pair";
+	$("apart").hidden = c !== "apart";
+	$("deliver").hidden = c !== "deliver";
+	if (c === "apart" && file) {
+		$("apart-original").textContent = `Original only${file.info.language ? ` (${languageName(file.info.language)})` : ""}`;
+		$("apart-translation").textContent = `Translation only${file.info.translationLanguage ? ` (${languageName(file.info.translationLanguage)})` : ""}`;
 	}
-	$("model-box").hidden = c !== "machine" || p === "google";
-	$("google-note").hidden = c !== "machine" || p !== "google";
-	$("fill-note").hidden = !(c === "published" && $<HTMLInputElement>("fill").checked);
+	const p = provider.value;
+	$("model-box").hidden = !translating() || p === "google";
+	$("google-note").hidden = !translating() || p !== "google";
+	$("fill-note").hidden = !(c === "pair" && $<HTMLInputElement>("fill").checked);
 	const keyed = p === "openrouter" || p === "openai";
 	$("key-box").hidden = !keyed;
 	$("base-url-row").hidden = p !== "compatible";
@@ -1816,26 +2291,32 @@ function render() {
 		$("key-or").hidden = p !== "openrouter";
 		remember.closest("label")!.hidden = Boolean(status);
 	}
-	$("try").hidden = input?.kind !== "file";
+	$("try-row").hidden = c !== "translate";
 	renderChapters();
-	$("step-translate").classList.toggle("ready", c === "none" ? Boolean(input) : !readyToMake());
-	void usesModel;
+	if (!(c === "translate" || c === "pair" || c === "apart")) {
+		chaptersBox.hidden = true;
+	}
 	scheduleEstimate();
 
-	// step 3 options: only what applies
+	// options: only what applies
 	$("opt-links").hidden = input?.kind !== "links";
-	$("opt-translation").hidden = c === "none" && !two;
-	$("opt-inline").hidden = c === "none" && !two;
+	$("opt-translation").hidden = !(translating() || c === "pair");
+	$("opt-glossary-row").hidden = !translating();
+	$("opt-inline").hidden = !(two || translating() || c === "pair");
+
+	// step 3: only for a new book
+	const made = !$("result").hidden;
+	$("step-make").hidden = !(makesBook(c) || made || state.running);
 	const why = readyToMake();
 	const busy = Boolean(state.running);
 	$<HTMLButtonElement>("make").disabled = Boolean(why) || busy;
 	// once made, making it again is the lesser choice
-	const made = !$("result").hidden;
 	$("make").classList.toggle("primary", !made);
 	$("make").classList.toggle("secondary", made);
 	$("make").textContent = made ? "Make it again" : "Make it";
+	$("make").hidden = !makesBook(c);
 	$("make-hint").textContent = busy ? "" : (why ?? "");
-	$("make-hint").hidden = !why || busy;
+	$("make-hint").hidden = !why || busy || !makesBook(c);
 }
 
 // ------------------------------------------------------------------ start
@@ -1867,14 +2348,11 @@ async function start() {
 			choice: string;
 		}>();
 		if (pending) {
-			const wanted = choiceInputs.find((i) => i.value === pending.choice);
-			if (wanted) {
-				wanted.checked = true;
-			}
 			if (pending.input) {
-				await chooseFile(pending.input.name, pending.input.bytes, pending.input.into);
+				await chooseFile(pending.input.name, pending.input.bytes, pending.input.into, pending.choice as Choice);
 			} else if (pending.links.length) {
 				addLinks(pending.links.join("\n"));
+				setChoice(pending.choice as Choice);
 			}
 			if (pending.translation) {
 				await chooseTranslation(pending.translation.name, pending.translation.bytes);
