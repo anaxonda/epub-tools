@@ -255,6 +255,33 @@ for (const size of sizes) {
 			}
 		});
 
+		for (const choice of ["close", "keep"]) {
+			test(`"After adding a page: ${choice}": the bookmarklet's extra tab ${choice === "close" ? "closes" : "stays"} once the open list has the page`, async () => {
+				const { context, page, all, calls } = await fresh(size);
+				try {
+					await page.click("#open-settings");
+					const select = page.locator("#after-forward");
+					await select.waitFor();
+					assert.equal(await select.inputValue(), "close", "default");
+					await select.selectOption(choice);
+					await page.reload();
+					await page.click("#open-settings");
+					assert.equal(await page.locator("#after-forward").inputValue(), choice, "kept after reload");
+					await page.keyboard.press("Escape");
+					const article = await context.newPage();
+					await article.goto(BLOCKED);
+					const extra = await bookmarklet(context, article);
+					await page.waitForSelector("#queue li.ok", { timeout: 20_000 });
+					await page.waitForTimeout(3000);
+					assert.equal(extra.isClosed(), choice === "close", `extra tab ${choice === "close" ? "closed" : "open"}`);
+					assert.equal(page.isClosed(), false, "the user's own tab never closes");
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			});
+		}
+
 		test("“Check it works”: the test page arrives, ✓ in both tabs, and it isn't added", async () => {
 			const { context, page, all, calls } = await fresh(size);
 			try {

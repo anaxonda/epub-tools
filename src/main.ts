@@ -1587,6 +1587,13 @@ async function renderBookmarklet() {
 		const link = $<HTMLAnchorElement>("bookmarklet");
 		link.setAttribute("href", bookmarkletCode);
 		$<HTMLTextAreaElement>("bookmarklet-code").value = bookmarkletCode;
+		// "After adding a page": the choice is stored by dala under this site's address
+		if (typeof dala.afterForward === "function") {
+			const select = $<HTMLSelectElement>("after-forward");
+			select.value = String(dala.afterForward()) === "keep" ? "keep" : "close";
+			select.onchange = () => dala.afterForward(select.value);
+			$("after-forward-row").hidden = false;
+		}
 	} catch {
 		$("drag-hint").textContent = "not available in this version";
 	}

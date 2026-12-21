@@ -264,6 +264,8 @@ dialog li { margin: 4px 0; }
 .tag { font-size: 12px; font-weight: 550; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); border-radius: 999px; padding: 1px 8px; }
 .way-status { font-size: 14px; color: var(--ok); }
 .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
+.after-forward { margin: 12px 0 0; }
+.after-forward select { margin-left: 4px; }
 #check-status.ok { color: var(--ok); font-weight: 550; }
 .howto summary { cursor: pointer; font-size: 14px; color: var(--accent); margin-top: 6px; }
 .code { font: 12px ui-monospace, monospace; margin-top: 8px; }
