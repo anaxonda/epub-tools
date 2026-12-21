@@ -81,7 +81,11 @@ async function offline(context, calls, problems) {
 async function fresh(size, options = {}) {
 	const calls = [];
 	const extraProblems = [];
-	const opened = await open(browser, url, size, { ...options, beforeGoto: (context) => offline(context, calls, extraProblems) });
+	const opened = await open(browser, url, size, { ...options, beforeGoto: async (context) => {
+		await offline(context, calls, extraProblems);
+		// most tests are about what happens without the relay; relayDefault leaves the site's own default
+		if (!options.relayDefault) await context.addInitScript(() => { if (!localStorage.getItem("epub-tools:relay")) localStorage.setItem("epub-tools:relay", "ask"); });
+	} });
 	const problems = opened.problems;
 	return { ...opened, calls, problems, all: () => [...problems, ...extraProblems] };
 }
@@ -264,7 +268,6 @@ for (const size of sizes) {
 				assert.equal(await offer.count(), 1, "offered for the blocked link");
 				await page.click("#open-settings");
 				const select = page.locator("#relay-use");
-				assert.equal(await select.inputValue(), "ask", "default: ask");
 				await select.selectOption("never");
 				await page.keyboard.press("Escape");
 				assert.equal(await offer.count(), 0, "not offered with Never");
@@ -272,6 +275,130 @@ for (const size of sizes) {
 				await page.click("#open-settings");
 				assert.equal(await page.locator("#relay-use").inputValue(), "never", "kept after reload");
 				assert.ok(!calls.some((c) => c.includes("dala-page-relay")), "nothing sent to the relay without asking");
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("the relay is on by default: a notice once, and Open it when the relay fails too", async () => {
+			const { context, page, all, calls } = await fresh(size, { relayDefault: true });
+			const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization", "access-control-expose-headers": "X-Relay-Final, X-Relay-Source, X-Relay-Error" };
+			let refuse = false;
+			await context.route("https://challenges.cloudflare.com/**", (route) =>
+				route.fulfill({ contentType: "text/javascript", body: "window.turnstile={render:(n,o)=>{setTimeout(()=>o.callback('proof'));return 'x'},remove(){}}" }));
+			await context.route("https://dala-page-relay.edibilia.workers.dev/**", (route) =>
+				new URL(route.request().url()).pathname === "/session"
+					? route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify({ token: "t", expires: Date.now() + 600_000 }) })
+					: route.fulfill(refuse
+						? { status: 502, headers: { ...cors, "X-Relay-Error": "no snapshot" }, body: "" }
+						: { headers: cors, contentType: "text/html", body: PAGE("A blocked essay") }));
+			try {
+				await paste(page, [BLOCKED]);
+				await page.locator("#queue li.ok", { hasText: "via relay" }).waitFor({ timeout: 30_000 });
+				const note = page.locator("#relay-note");
+				assert.equal(await note.isVisible(), true, "says so the first time");
+				assert.match(await accessText(page), /Public pages are fetched for you\. For pages you.re logged into/);
+				await shot(page, `${size}-x-relay-default`);
+				await page.click("#relay-note-change");
+				assert.equal(await page.locator("#relay-use").inputValue(), "always");
+				await page.keyboard.press("Escape");
+				assert.equal(await note.isVisible(), false);
+
+				refuse = true;
+				await page.reload();
+				await paste(page, [`${BLOCKED}?again`]);
+				const blocked = page.locator("#queue li.warn");
+				await blocked.waitFor({ timeout: 30_000 });
+				assert.match(await blocked.textContent(), /The relay couldn't get it: .*Try the relay again · or Open it and tap the bookmarklet\./);
+				assert.equal(await note.isVisible(), false, "only once");
+				await shot(page, `${size}-x-relay-failed`);
+				clean(() => all().filter((p) => !/502/.test(p)), calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("your own relay: checked, kept, used instead of the shared one, and reset", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization", "access-control-expose-headers": "X-Relay-Final, X-Relay-Source, X-Relay-Error" };
+			await context.route("https://challenges.cloudflare.com/**", (route) =>
+				route.fulfill({ contentType: "text/javascript", body: "window.turnstile={render:(n,o)=>{window.siteKey=o.sitekey;setTimeout(()=>o.callback('proof'));return 'x'},remove(){}}" }));
+			let mine = 0;
+			await context.route("https://my-relay.example.workers.dev/**", (route) => {
+				mine++;
+				return route.fulfill(new URL(route.request().url()).pathname === "/session"
+					? { headers: cors, contentType: "application/json", body: JSON.stringify({ token: "t", expires: Date.now() + 600_000 }) }
+					: { headers: cors, contentType: "text/html", body: PAGE("A blocked essay") });
+			});
+			try {
+				await page.click("#open-settings");
+				await page.click("#own-relay summary");
+				await page.fill("#relay-url", "http://my-relay.example.workers.dev");
+				await page.fill("#relay-key", "0x4AAAAAAAmyownwidgetkey01");
+				await page.click("#relay-save");
+				await page.locator("#relay-status", { hasText: "HTTPS" }).waitFor();
+				await page.fill("#relay-url", "https://my-relay.example.workers.dev/");
+				await page.click("#relay-save");
+				await page.locator("#relay-status", { hasText: "Your own relay is used." }).waitFor();
+				await shot(page, `${size}-x-own-relay`);
+				await page.selectOption("#relay-use", "always");
+				await page.reload();
+				await paste(page, [BLOCKED]);
+				await page.locator("#queue li.ok", { hasText: "via relay" }).waitFor({ timeout: 30_000 });
+				assert.ok(mine >= 2);
+				assert.equal(await page.evaluate(() => window.siteKey), "0x4AAAAAAAmyownwidgetkey01");
+				assert.ok(!calls.some((c) => c.includes("dala-page-relay")), "the shared relay isn't used");
+				await page.click("#open-settings");
+				await page.click("#own-relay summary");
+				await page.click("#relay-reset");
+				assert.equal(await page.locator("#relay-url").inputValue(), "");
+				assert.equal(await page.evaluate(() => localStorage.getItem("epub-tools:own-relay")), null);
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("a blocked link: the extension first, then the relay; a page behind a login only offers to open it", async () => {
+			const init = (html) => {
+				addEventListener("message", (event) => {
+					const data = event.data;
+					if (event.source !== window) return;
+					if (data?.type === "dala:ping") window.postMessage({ type: "dala:pong", version: "9.0.0", capabilities: ["capture", "capture-url"] }, location.origin);
+					if (data?.type === "dala:capture-url") {
+						const reply = data.url.includes("login") ? { error: "login" } : data.url.includes("refused") ? { error: "blocked" } : { capture: { url: data.url, html } };
+						window.postMessage({ type: "dala:captured-url", id: data.id, ...reply }, location.origin);
+					}
+				});
+			};
+			const { context, page, all, calls } = await fresh(size, { relayDefault: true, init, initArg: PAGE("A members' essay") });
+			const relayed = [];
+			const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization", "access-control-expose-headers": "X-Relay-Final, X-Relay-Source, X-Relay-Error" };
+			await context.route("https://challenges.cloudflare.com/**", (route) =>
+				route.fulfill({ contentType: "text/javascript", body: "window.turnstile={render:(n,o)=>{setTimeout(()=>o.callback('proof'));return 'x'},remove(){}}" }));
+			await context.route("https://dala-page-relay.edibilia.workers.dev/**", (route) => {
+				const at = new URL(route.request().url());
+				if (at.pathname === "/session") return route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify({ token: "t", expires: Date.now() + 600_000 }) });
+				relayed.push(at.searchParams.get("url"));
+				return route.fulfill({ headers: cors, contentType: "text/html", body: PAGE("A relayed essay") });
+			});
+			try {
+				await paste(page, [BLOCKED]);
+				await page.locator("#queue li.ok", { hasText: "A members' essay" }).waitFor();
+				assert.match(await page.locator("#queue li").textContent(), /via the extension/);
+				assert.equal(await page.locator("#relay-note").isVisible(), false);
+				assert.deepEqual(relayed, [], "no relay when the extension can read it");
+
+				await paste(page, [`${BLOCKED}?login`, `${BLOCKED}?refused`]);
+				await page.locator("#queue li.ok", { hasText: "A relayed essay" }).waitFor({ timeout: 30_000 });
+				await page.locator("#queue li.warn", { hasText: "Open it and use the extension" }).waitFor();
+				assert.deepEqual(relayed, [`${BLOCKED}?refused`], "a page behind a login isn't sent to the relay");
+				await shot(page, `${size}-x-extension-first`);
+
+				await page.locator("#queue li.warn .x").click();
+				await page.click("#make");
+				await page.waitForSelector("#result:not([hidden])", { timeout: 60_000 });
 				clean(all, calls);
 			} finally {
 				await context.close();

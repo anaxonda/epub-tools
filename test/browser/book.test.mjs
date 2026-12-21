@@ -318,7 +318,7 @@ for (const size of sizes) {
 				await page.keyboard.press("Alt+ArrowDown");
 				assert.deepEqual(await order(), ["two", "one", "three"]);
 				// drag the last row to the top (the whole list in view first: phones scroll)
-				await page.locator("#queue").scrollIntoViewIfNeeded();
+				await page.locator("#queue").evaluate((list) => list.scrollIntoView({ block: "center" }));
 				const grip = await page.locator("#queue li .grip").nth(2).boundingBox();
 				const first = await page.locator("#queue li").first().boundingBox();
 				await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);

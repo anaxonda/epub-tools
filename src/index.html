@@ -33,12 +33,17 @@
 	<div class="drop" id="drop">
 		<label class="drop-file">
 			<input type="file" id="file" accept=".epub,.pdf,.html,.htm,.zip,application/epub+zip,application/pdf,text/html,application/zip">
-			<strong>Drop a file here, or choose one</strong>
+			<svg class="up" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+			<strong class="button secondary pick">Choose a file</strong>
+			<small class="drag">or drag it here</small>
 		</label>
 		<p class="kinds">An EPUB, plain or bilingual<button type="button" class="info" popovertarget="info-bilingual" aria-label="What's a bilingual EPUB?">i</button>, a PDF, a reader page (.html)<button type="button" class="info" popovertarget="info-reader" aria-label="What's a reader page?">i</button> or a My books backup (.zip)<button type="button" class="info" popovertarget="info-backup" aria-label="What's a My books backup?">i</button></p>
-		<div class="or"><span>or paste links</span></div>
-		<textarea id="links" rows="2" placeholder="https://… one or more links to articles, posts or discussions" aria-label="Links to web pages" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-		<div class="links-actions"><button type="button" class="secondary small" id="add-links" hidden>Add</button></div>
+		<div class="or"><span>or</span></div>
+		<div class="links-box">
+		<label class="links-label" for="links">Paste links to articles, posts or discussions</label>
+		<textarea id="links" rows="2" placeholder="https://…  one or more links" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+		<div class="links-actions"><button type="button" class="secondary" id="add-links" disabled>Add links</button></div>
+		</div>
 	</div>
 	<div id="book-card" class="book-card" hidden>
 		<div class="cover" id="card-cover" aria-hidden="true"></div>
@@ -47,11 +52,12 @@
 			<small id="card-meta"></small>
 			<small id="card-saved" class="card-saved" hidden></small>
 		</div>
-		<button type="button" class="link" id="chosen-clear">Change</button>
+		<button type="button" class="secondary small" id="chosen-clear">Change</button>
 	</div>
 	<ul id="queue" class="queue" aria-label="Pages to put in the book" hidden></ul>
+	<p id="relay-note" class="access" role="status" hidden><span>Some sites don't let this page read them, so their public pages are fetched through our relay. The relay sees those addresses, but none of your logins. <span class="note-actions"><button type="button" class="secondary small" id="relay-note-ok">OK</button> <button type="button" class="secondary small" id="relay-note-change">Change</button></span></span></p>
 	<p id="summary" class="summary" role="status" aria-live="polite"></p>
-	<p id="access" class="access" hidden><span class="mark" id="access-mark" aria-hidden="true"></span><span><span id="access-text"></span> <button type="button" class="link" id="access-setup" hidden>Set up</button></span></p>
+	<p id="access" class="access" hidden><span class="mark" id="access-mark" aria-hidden="true"></span><span><span id="access-text"></span> <button type="button" class="secondary small" id="access-setup" hidden>Set up</button></span></p>
 	<p id="input-error" class="error" role="alert" hidden></p>
 </section>
 
@@ -102,7 +108,7 @@
 	<div id="published" class="panel" hidden>
 		<label class="drop small-drop" id="drop-translation">
 			<input type="file" id="translation" accept=".epub,application/epub+zip">
-			<strong id="translation-label">Choose the published translation</strong>
+			<strong id="translation-label" class="button secondary pick">Choose the published translation</strong>
 			<small>The same book as an EPUB, in the other language</small>
 		</label>
 		<label class="check"><input type="checkbox" id="fill"> Fill gaps the translation skips with a language model</label>
@@ -169,7 +175,7 @@
 	</div>
 	<div id="progress" class="progress" hidden>
 		<div class="bar"><div id="bar"></div></div>
-		<div class="progress-row"><span id="progress-text" aria-live="polite"></span><button type="button" class="link" id="cancel">Stop</button></div>
+		<div class="progress-row"><span id="progress-text" aria-live="polite"></span><button type="button" class="secondary small" id="cancel">Stop</button></div>
 	</div>
 	<p id="make-error" class="error" role="alert" hidden></p>
 	<div id="result" class="result" hidden>
@@ -255,10 +261,21 @@
 
 	<h3>Blocked links</h3>
 	<p class="hint">When a site blocks this page from reading it, epub-tools can fetch the public page and its pictures through dala's relay. The relay sees the addresses it fetches, sends no cookies, and may use an archived copy (Internet Archive) when a site refuses it. Pages you're logged into still need the extension or bookmarklet.</p>
-	<p class="relay-row"><label for="relay-use">Use the relay:</label> <select id="relay-use"><option value="ask">Ask for each blocked link</option><option value="always">Always, for blocked links</option><option value="never">Never</option></select></p>
+	<p class="relay-row"><label for="relay-use">Use the relay:</label> <select id="relay-use"><option value="always">Always, for blocked links</option><option value="ask">Ask for each blocked link</option><option value="never">Never</option></select></p>
+	<p class="hint small">The shared relay is free, with a daily limit for everyone. Please don't use it for bulk downloads.</p>
+	<details class="howto" id="own-relay">
+		<summary>Use your own relay</summary>
+		<p class="hint small">For heavy use, run the same Cloudflare Worker on your own free account: <a href="https://github.com/anaxonda/dala/blob/browser-engine/docs/own-relay.md" target="_blank" rel="noopener">how to set it up</a>.</p>
+		<div class="panel">
+			<label class="field"><span>Worker address</span><input type="text" id="relay-url" inputmode="url" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="https://my-relay.my-name.workers.dev"></label>
+			<label class="field"><span>Turnstile site key (the public one)</span><input type="text" id="relay-key" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="0x4AAAA…"></label>
+			<div class="row"><button type="button" class="secondary small" id="relay-save">Save</button> <button type="button" class="secondary small" id="relay-reset" hidden>Use the shared relay</button></div>
+			<p class="hint small" id="relay-status" role="status"></p>
+		</div>
+	</details>
 
 	<h3>Privacy</h3>
-	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites, or through dala's relay if you allow it for blocked links. Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
+	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites, or, when a site blocks this page, through dala's relay (you can turn that off above). Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
 
 	<h3>About</h3>
 	<ul class="about" id="about"></ul>

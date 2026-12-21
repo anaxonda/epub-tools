@@ -327,7 +327,7 @@ linksBox.addEventListener("paste", () =>
 	}),
 );
 linksBox.addEventListener("input", () => {
-	$("add-links").hidden = !parseLinks(linksBox.value).length;
+	$<HTMLButtonElement>("add-links").disabled = !parseLinks(linksBox.value).length;
 });
 linksBox.addEventListener("keydown", (event) => {
 	if (event.key === "Enter" && !event.shiftKey) {
@@ -348,7 +348,7 @@ function addLinks(text: string) {
 	}
 	showError("input-error", undefined);
 	linksBox.value = "";
-	$("add-links").hidden = true;
+	$<HTMLButtonElement>("add-links").disabled = true;
 	startLinks();
 	for (const url of links) {
 		if (state.rows.some((row) => row.url === url)) {
@@ -371,9 +371,27 @@ function startLinks() {
 
 /** "ask" | "always" | "never": whether blocked links go through dala's relay */
 function relayUse(): string {
-	return localStorage.getItem("epub-tools:relay") ?? "ask";
+	return localStorage.getItem("epub-tools:relay") ?? "always";
 }
-const RELAY = { url: "https://dala-page-relay.edibilia.workers.dev", turnstileSiteKey: "0x4AAAAAAG6ASs5Z4FZo_YJb" };
+/** The first time the relay is used without being asked for, say so (once). */
+function relayNotice() {
+	if (!localStorage.getItem("epub-tools:relay-noted")) {
+		$("relay-note").hidden = false;
+	}
+}
+function relayNoted() {
+	localStorage.setItem("epub-tools:relay-noted", "1");
+	$("relay-note").hidden = true;
+}
+type RelayConfig = { url: string; turnstileSiteKey: string };
+/** The reader's own relay (Settings), if they set one; else the shared one is used. */
+function ownRelay(): RelayConfig | undefined {
+	try {
+		return (JSON.parse(localStorage.getItem("epub-tools:own-relay") ?? "null") as RelayConfig | null) ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
 let relayFetcher: unknown;
 const archivedAt = new Map<string, string>();
 /** One relay fetcher for the page (it keeps a short session after the Cloudflare check). */
@@ -381,7 +399,7 @@ async function getRelay() {
 	if (!relayFetcher) {
 		const dala = await onPage("dala");
 		relayFetcher = dala.relay({
-			...RELAY,
+			...(ownRelay() ? dala.validateRelayConfig(ownRelay()) : dala.defaultRelayConfig),
 			consented: true,
 			appName: "epub-tools",
 			addHint: "Open the page and tap the bookmarklet.",
@@ -392,6 +410,40 @@ async function getRelay() {
 		});
 	}
 	return relayFetcher;
+}
+const extensionBusy = new Set<Promise<void>>();
+/** Whether the extension here can fetch a link for this page (older versions can't). */
+const extensionFetches = () => Boolean(extensionInfo()?.capabilities.includes("capture-url"));
+/**
+ * A page this site can't read itself, fetched by the extension with the
+ * reader's own logins. Undefined when there's none, or it couldn't and the
+ * relay may still; a page that needs a login throws, as the relay has none.
+ */
+async function viaExtension(url: string): Promise<Capture | undefined> {
+	await detectExtension();
+	if (!extensionFetches()) {
+		return undefined;
+	}
+	// it takes three at a time, and refuses more
+	while (extensionBusy.size >= 3) {
+		await Promise.race(extensionBusy);
+	}
+	const work = onPage("dala").then((dala) => dala.extensionCapture(url) as Promise<Capture>);
+	const settled: Promise<void> = work.then(
+		() => {},
+		() => {},
+	).then(() => {
+		extensionBusy.delete(settled);
+	});
+	extensionBusy.add(settled);
+	try {
+		return await work;
+	} catch (error) {
+		if (codeOf(error) === "login") {
+			throw error;
+		}
+		return undefined;
+	}
 }
 /** A blocked link, fetched on this page through the relay. */
 async function relayRow(row: Row) {
@@ -408,7 +460,8 @@ async function relayRow(row: Row) {
 		row.message = undefined;
 		void fetchArticle(row);
 	} catch (error) {
-		row.status = "failed";
+		// what's left is opening the page: renderQueue says how
+		row.status = "blocked";
 		row.message = `The relay couldn't get it: ${message(error)}`;
 	}
 	render();
@@ -442,15 +495,23 @@ async function fetchArticle(row: Row, relay = false) {
 				try {
 					article.capture = await call<Capture>("dala", "capture", [article.url, {}], { long: 1 });
 				} catch (error) {
-					if (codeOf(error) !== "cors" || relayUse() !== "always") {
+					if (codeOf(error) !== "cors") {
 						throw error;
 					}
-					await viaRelay();
+					article.capture = await viaExtension(article.url);
+					article.extension = Boolean(article.capture);
+					if (!article.capture) {
+						if (relayUse() !== "always") {
+							throw error;
+						}
+						relayNotice();
+						await viaRelay();
+					}
 				}
 			}
 			article.status = "ok";
 		} catch (error) {
-			article.status = codeOf(error) === "cors" ? "blocked" : "failed";
+			article.status = ["cors", "login"].includes(codeOf(error) ?? "") ? "blocked" : "failed";
 			article.message = message(error);
 		}
 		render();
@@ -473,8 +534,25 @@ async function fetchRow(row: Row) {
 		row.status = codeOf(error) === "cors" ? "blocked" : "failed";
 		// a blocked row says what to do in renderQueue
 		row.message = row.status === "blocked" ? undefined : message(error);
-		if (row.status === "blocked" && relayUse() === "always") {
-			return relayRow(row);
+		if (row.status === "blocked") {
+			row.status = "busy";
+			try {
+				row.capture = await viaExtension(row.url);
+			} catch (denied) {
+				row.message = message(denied);
+			}
+			if (row.capture) {
+				Object.assign(row, captureSummary(row.capture));
+				row.status = "ok";
+				row.extension = true;
+				void fetchArticle(row);
+			} else {
+				row.status = "blocked";
+				if (!row.message && relayUse() === "always") {
+					relayNotice();
+					return relayRow(row);
+				}
+			}
 		}
 	}
 	render();
@@ -548,7 +626,7 @@ function renderQueue() {
 		const detail = el("small", {
 			textContent:
 				row.status === "blocked"
-					? "This site needs the bookmarklet or extension. "
+					? `${row.message ? row.message.replace(/\.?$/, ".") : "This site needs the bookmarklet or extension."} `
 					: row.message ??
 				[
 					siteOf(row.url),
@@ -563,6 +641,7 @@ function renderQueue() {
 		const article = linked && !linked.ready ? row.article : undefined;
 		if (article?.status === "ok") {
 			detail.append(" · ", el("span", { className: "linked ok", textContent: "Article ✓" }));
+			if (article.extension) detail.append(" via the extension");
 			if (article.relayed) detail.append(" ", article.archived ? archivedText(article.archived) : "via relay");
 		} else if (article?.status === "busy") {
 			detail.append(" · fetching the article…");
@@ -579,11 +658,14 @@ function renderQueue() {
 			if (article?.status === "failed" && article.message) detail.append(" · ", article.message);
 			else if (linked.hint) detail.append(" · ", linked.hint);
 		}
+		if (row.extension) {
+			detail.append(" · via the extension");
+		}
 		if (row.relayed) {
 			detail.append(" · ", row.archived ? archivedText(row.archived) : "via relay");
 		}
 		if (row.status === "blocked" && relayUse() !== "never") {
-			const viaRelay = el("button", { type: "button", className: "link", textContent: "Fetch it through the relay" });
+			const viaRelay = el("button", { type: "button", className: "link", textContent: row.message ? "Try the relay again" : "Fetch it through the relay" });
 			viaRelay.addEventListener("click", () => void relayRow(row));
 			detail.append(viaRelay, " · or ");
 		}
@@ -710,7 +792,11 @@ function renderAccess() {
 	} else {
 		mark = "⚠";
 		kind = state.rows.some((row) => row.status === "blocked") ? "warn" : "tip";
-		text = `Most news sites and blogs block other websites from reading them. To add those, set up ${way === "extension" ? "the extension or the bookmarklet" : "the bookmarklet"} (30 seconds).`;
+		text = `${
+			relayUse() === "always"
+				? "Public pages are fetched for you. For pages you're logged into, or that still fail, set up"
+				: "Most news sites and blogs block other websites from reading them. To add those, set up"
+		} ${way === "extension" ? "the extension or the bookmarklet" : "the bookmarklet"} (30 seconds).`;
 	}
 	line.className = `access ${kind}`;
 	$("access-mark").textContent = mark;
@@ -2474,8 +2560,45 @@ void start();
 {
 	const relaySelect = $<HTMLSelectElement>("relay-use");
 	relaySelect.value = relayUse();
+	$("relay-note-ok").addEventListener("click", relayNoted);
+	const url = $<HTMLInputElement>("relay-url");
+	const key = $<HTMLInputElement>("relay-key");
+	const status = (text: string) => {
+		$("relay-status").textContent = text;
+	};
+	const show = () => {
+		const own = ownRelay();
+		url.value = own?.url ?? "";
+		key.value = own?.turnstileSiteKey ?? "";
+		$("relay-reset").hidden = !own;
+		status(own ? "Your own relay is used." : "");
+	};
+	show();
+	$("relay-save").addEventListener("click", async () => {
+		try {
+			const config = (await onPage("dala")).validateRelayConfig({ url: url.value, turnstileSiteKey: key.value });
+			localStorage.setItem("epub-tools:own-relay", JSON.stringify(config));
+			relayFetcher = undefined;
+			show();
+		} catch (error) {
+			status(message(error));
+		}
+	});
+	$("relay-reset").addEventListener("click", () => {
+		localStorage.removeItem("epub-tools:own-relay");
+		relayFetcher = undefined;
+		show();
+		status("The shared relay is used.");
+	});
+	$("relay-note-change").addEventListener("click", () => {
+		relayNoted();
+		$("open-settings").click();
+		relaySelect.scrollIntoView({ block: "center" });
+		relaySelect.focus({ preventScroll: true });
+	});
 	relaySelect.addEventListener("change", () => {
 		localStorage.setItem("epub-tools:relay", relaySelect.value);
+		relayNoted();
 		render();
 	});
 }

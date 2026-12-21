@@ -1,0 +1,55 @@
+name: Relay usage alert
+
+# Opens an issue (GitHub emails the owner) when the shared relay nears its
+# daily limit, reaches it, or stops answering. One issue per day and level.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Open a test alert, whatever the usage
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+
+concurrency:
+  group: relay-usage
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the relay's count
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          TEST: ${{ inputs.test }}
+          USAGE: https://dala-page-relay.edibilia.workers.dev/usage
+        run: |
+          set -euo pipefail
+          day=$(date -u +%F)
+          if reply=$(curl -fsS --max-time 20 --retry 3 --retry-delay 20 --retry-all-errors "$USAGE") &&
+             used=$(jq -er '.used | numbers' <<<"$reply") && limit=$(jq -er '.limit | numbers' <<<"$reply"); then
+            echo "$used of $limit used today"
+            percent=$((used * 100 / limit))
+            if [ "$TEST" = true ]; then level="test alert"
+            elif [ "$percent" -ge 100 ]; then level="daily limit reached"
+            elif [ "$percent" -ge 80 ]; then level="over 80% of the daily limit"
+            else exit 0; fi
+            detail="$used of $limit page and picture requests used today (UTC). The count resets at midnight UTC."
+          else
+            level="not answering"
+            detail="The usage check failed four times in a row. Cloudflare's own free limit (100,000 requests a day for the account) may be used up, or the Worker may be down."
+          fi
+          title="Relay: $level ($day)"
+          if gh issue list --state all --search "in:title \"$title\"" --json title --jq '.[].title' | grep -Fxq "$title"; then
+            echo "already reported"; exit 0
+          fi
+          gh issue create --title "$title" --body "@$OWNER $detail
+
+          To pause the relay, or see how it's limited: https://github.com/anaxonda/dala/blob/browser-engine/docs/relay.md"

@@ -93,6 +93,8 @@ export type Row = {
 	/** fetched through dala's relay; `archived` is the Wayback timestamp if an archived copy was used */
 	relayed?: boolean;
 	archived?: string;
+	/** fetched by the extension, with the reader's own logins */
+	extension?: boolean;
 	/** the article a Hacker News or Reddit thread links to, fetched along with the thread */
 	article?: {
 		url: string;
@@ -100,6 +102,7 @@ export type Row = {
 		capture?: Capture;
 		relayed?: boolean;
 		archived?: string;
+		extension?: boolean;
 		message?: string;
 		done?: Promise<void>;
 	};
