@@ -79,7 +79,9 @@ const CSP = [
 	"connect-src 'self' https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
 	"worker-src 'self'",
 	"frame-src 'self' blob: https://challenges.cloudflare.com",
-	"base-uri 'none'",
+	// dala gives the pages it parses here their own <base>, so relative links and
+	// pictures resolve to the article's site; the policy covers those documents too
+	"base-uri https: http:",
 	"form-action 'none'",
 	"object-src 'none'",
 ].join("; ");

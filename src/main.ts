@@ -406,11 +406,58 @@ async function relayRow(row: Row) {
 		row.relayed = true;
 		row.archived = archivedAt.get(row.url);
 		row.message = undefined;
+		void fetchArticle(row);
 	} catch (error) {
 		row.status = "failed";
 		row.message = `The relay couldn't get it: ${message(error)}`;
 	}
 	render();
+}
+
+/** The other pages in the list, to see whether a thread's article is among them. */
+const listed = () => state.rows.flatMap((r) => (r.capture ? [r.capture] : []));
+
+/**
+ * The article a thread links to, fetched with it: directly, else through the
+ * relay when that's allowed (`relay`: the person asked for it on this row).
+ */
+async function fetchArticle(row: Row, relay = false) {
+	const dala = await onPage("dala");
+	const linked = row.capture && dala.linkedStatus?.(row.capture, listed());
+	if (!linked || linked.ready || (row.article && !relay)) {
+		return;
+	}
+	const article: NonNullable<Row["article"]> = { url: linked.url, status: "busy" };
+	row.article = article;
+	const viaRelay = async () => {
+		article.capture = (await dala.capture(article.url, { fetcher: await getRelay() })) as Capture;
+		article.relayed = true;
+		article.archived = archivedAt.get(article.url);
+	};
+	const work = async () => {
+		try {
+			if (relay) {
+				await viaRelay();
+			} else {
+				try {
+					article.capture = await call<Capture>("dala", "capture", [article.url, {}], { long: 1 });
+				} catch (error) {
+					if (codeOf(error) !== "cors" || relayUse() !== "always") {
+						throw error;
+					}
+					await viaRelay();
+				}
+			}
+			article.status = "ok";
+		} catch (error) {
+			article.status = codeOf(error) === "cors" ? "blocked" : "failed";
+			article.message = message(error);
+		}
+		render();
+	};
+	article.done = work();
+	render();
+	return article.done;
 }
 
 async function fetchRow(row: Row) {
@@ -421,6 +468,7 @@ async function fetchRow(row: Row) {
 		row.capture = await call<Capture>("dala", "capture", [row.url, {}], { long: 1 });
 		Object.assign(row, captureSummary(row.capture));
 		row.status = "ok";
+		void fetchArticle(row);
 	} catch (error) {
 		row.status = codeOf(error) === "cors" ? "blocked" : "failed";
 		// a blocked row says what to do in renderQueue
@@ -453,8 +501,11 @@ async function received(capture: Capture) {
 		existing.capture = capture;
 		existing.status = "ok";
 		existing.message = undefined;
+		void fetchArticle(existing);
 	} else {
-		state.rows.push({ url: capture.url, status: "ok", capture, ...about });
+		const row: Row = { url: capture.url, status: "ok", capture, ...about };
+		state.rows.push(row);
+		void fetchArticle(row);
 	}
 	render();
 	toast(`Added “${about.title || siteOf(capture.url)}”`);
@@ -462,6 +513,8 @@ async function received(capture: Capture) {
 
 /** dala's linkedStatus, once dala is loaded on the page (it is by the time pages arrive). */
 let linkedStatus: ((thread: Capture, all: Capture[]) => { url: string; ready: boolean; label: string; hint?: string } | undefined) | undefined;
+
+const archivedText = (at: string) => `archived copy (${at.slice(0, 4)}-${at.slice(4, 6)}-${at.slice(6, 8)})`;
 
 function renderQueue() {
 	const list = $("queue");
@@ -506,16 +559,28 @@ function renderQueue() {
 					.join(" · "),
 		});
 		// an HN or Reddit thread whose article is on another site: "Open article" until it's added
-		const linked = row.capture && linkedStatus ? linkedStatus(row.capture, state.rows.flatMap((r) => (r.capture ? [r.capture] : []))) : undefined;
-		if (linked) {
+		const linked = row.capture && linkedStatus ? linkedStatus(row.capture, listed()) : undefined;
+		const article = linked && !linked.ready ? row.article : undefined;
+		if (article?.status === "ok") {
+			detail.append(" · ", el("span", { className: "linked ok", textContent: "Article ✓" }));
+			if (article.relayed) detail.append(" ", article.archived ? archivedText(article.archived) : "via relay");
+		} else if (article?.status === "busy") {
+			detail.append(" · fetching the article…");
+		} else if (linked) {
 			const note = linked.ready
 				? el("span", { className: "linked ok", textContent: linked.label })
 				: el("a", { className: "linked", href: linked.url, target: "_blank", rel: "noopener noreferrer", textContent: linked.label });
 			detail.append(" · ", note);
-			if (linked.hint) detail.append(" · ", linked.hint);
+			if (article?.status === "blocked" && relayUse() !== "never") {
+				const viaRelay = el("button", { type: "button", className: "link", textContent: "Fetch the article through the relay" });
+				viaRelay.addEventListener("click", () => void fetchArticle(row, true));
+				detail.append(" · ", viaRelay);
+			}
+			if (article?.status === "failed" && article.message) detail.append(" · ", article.message);
+			else if (linked.hint) detail.append(" · ", linked.hint);
 		}
 		if (row.relayed) {
-			detail.append(" · ", row.archived ? `archived copy (${row.archived.slice(0, 4)}-${row.archived.slice(4, 6)}-${row.archived.slice(6, 8)})` : "via relay");
+			detail.append(" · ", row.archived ? archivedText(row.archived) : "via relay");
 		}
 		if (row.status === "blocked" && relayUse() !== "never") {
 			const viaRelay = el("button", { type: "button", className: "link", textContent: "Fetch it through the relay" });
@@ -1146,14 +1211,26 @@ async function make() {
 	try {
 		const sources: { title: string; epub: Uint8Array; omitted: Omitted[] }[] = [];
 		if (input.kind === "links") {
-			const captures = state.rows
-				.filter((row) => row.status === "ok" && row.capture)
-				.map((row) => row.capture as Capture);
+			const ready = state.rows.filter((row) => row.status === "ok" && row.capture);
+			progress("Fetching linked articles")(0, 1);
+			await Promise.all(ready.map((row) => row.article?.done));
+			signal.throwIfAborted();
+			const captures = ready.map((row) => row.capture as Capture);
+			// a thread's article goes in with its thread, unless it's in the list itself
+			const { linkedStatus: statusOf } = await onPage("dala");
+			const articleOf = new Map<Capture, Capture>();
+			for (const row of ready) {
+				if (row.article?.capture && !statusOf?.(row.capture, captures)?.ready) {
+					articleOf.set(row.capture as Capture, row.article.capture);
+				}
+			}
 			const each = $<HTMLSelectElement>("opt-split").value === "each";
 			const groups = each ? captures.map((c) => [c]) : [captures];
 			// pages that came through the relay get their pictures through it too, on this page
-			const relayed = new Set(state.rows.filter((row) => row.relayed).map((row) => row.capture));
-			for (const group of groups) {
+			const relayed = new Set(ready.flatMap((row) => [row.relayed && row.capture, row.article?.relayed && row.article.capture]));
+			for (const pages of groups) {
+				const articles = new Set(pages.flatMap((c) => articleOf.get(c) ?? []));
+				const group = [...pages, ...articles];
 				const made = group.some((c) => relayed.has(c))
 					? ((await (await onPage("dala")).makeEpub(group, { ...dalaOptions(), fetcher: await getRelay(), signal })) as { epub: Uint8Array; omitted?: Omitted[] })
 					: await call<{ epub: Uint8Array; omitted?: Omitted[] }>(

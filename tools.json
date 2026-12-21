@@ -4,7 +4,7 @@
 		"entry": "bitextual.js",
 		"local": "../bilingual/bitextual/packages/web/dist/lib",
 		"pages": "https://anaxonda.github.io/bitextual-epub/lib/",
-		"commit": "5c749e0314549e5b7629bf58b52e7e8a5d037a34",
+		"commit": "bd426af59c28222bb87acbd9d3915f2e66908b23",
 		"files": [
 			"bitextual.js",
 			"hunalign.wasm",
@@ -24,7 +24,7 @@
 			"dictionaries/tur-eng.dic"
 		],
 		"sha256": {
-			"bitextual.js": "8430949f7daf5fdf4949f2c35ab720163e8f5679ffdfbf42d8ac6653db7a5dd7"
+			"bitextual.js": "904e115f2f9cf21fc9b4e801b08c1cb5e1a3988a6e3dfabc3cd58077bdc95e2f"
 		}
 	},
 	"dala": {

@@ -278,6 +278,54 @@ for (const size of sizes) {
 			}
 		});
 
+		for (const use of ["always", "ask", "never"]) {
+			test(`a thread's blocked article, relay "${use}": ${use === "never" ? "says to open it" : "fetched through the relay and in the book"}`, async () => {
+				const { context, page, all, calls } = await fresh(size, { init: (on) => localStorage.setItem("epub-tools:relay", on), initArg: use });
+				const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization", "access-control-expose-headers": "X-Relay-Final, X-Relay-Source, X-Relay-Error" };
+				await context.route("https://challenges.cloudflare.com/**", (route) =>
+					route.fulfill({ contentType: "text/javascript", body: "window.turnstile={render:(n,o)=>{setTimeout(()=>o.callback('proof'));return 'x'},remove(){}}" }));
+				await context.route("https://dala-page-relay.edibilia.workers.dev/**", (route) => {
+					calls.push(`RELAY ${route.request().url()}`);
+					return route.fulfill(new URL(route.request().url()).pathname === "/session"
+						? { headers: cors, contentType: "application/json", body: JSON.stringify({ token: "t", expires: Date.now() + 600_000 }) }
+						: { headers: cors, contentType: "text/html", body: PAGE("A blocked essay").replace("</p>", '</p><p><img src="/pictures/one.png" width="600" height="400" alt="A picture"></p>') });
+				});
+				try {
+					await paste(page, [HN]);
+					const row = page.locator("#queue li.ok");
+					const offer = row.locator("button", { hasText: "Fetch the article through the relay" });
+					if (use === "ask") {
+						await offer.waitFor();
+						assert.ok(!calls.some((c) => c.startsWith("RELAY")), "not without asking");
+						await offer.click();
+					}
+					if (use === "never") {
+						await row.locator("a.linked", { hasText: "Open article" }).waitFor();
+						await page.waitForTimeout(500);
+						assert.equal(await offer.count(), 0);
+					} else {
+						await row.locator(".linked.ok", { hasText: "Article ✓" }).waitFor({ timeout: 30_000 });
+						assert.match(await row.textContent(), /via relay/);
+						await shot(page, `${size}-x-article-relay-${use}`);
+					}
+					await page.click("#make");
+					await page.waitForSelector("#result:not([hidden])", { timeout: 60_000 });
+					const result = await page.locator("#result").textContent();
+					if (use === "never") {
+						assert.match(result, /The article wasn’t added/);
+						assert.ok(!calls.some((c) => c.startsWith("RELAY")));
+					} else {
+						assert.doesNotMatch(result, /wasn’t added/);
+						assert.ok(calls.some((c) => decodeURIComponent(c).includes("https://blocked.example.com/pictures/one.png")), "its pictures are asked for at the article's site");
+						assert.equal(await page.locator("#queue li").count(), 1, "one row: the article belongs to its thread");
+					}
+					clean(all, calls);
+				} finally {
+					await context.close();
+				}
+			});
+		}
+
 		for (const choice of ["close", "keep"]) {
 			test(`"After adding a page: ${choice}": the bookmarklet's extra tab ${choice === "close" ? "closes" : "stays"} once the open list has the page`, async () => {
 				const { context, page, all, calls } = await fresh(size);
