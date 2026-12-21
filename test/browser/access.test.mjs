@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 // Sites that block other websites: the status line under the links (the
 // extension found, the bookmarklet remembered, or how to set one up), the
 // advice on a blocked link, and "Check it works". Same rules as flows: no
@@ -44,6 +45,9 @@ async function offline(context, calls, problems) {
 		calls.push(`${request.method()} ${target}`);
 		if (target === `https://hn.algolia.com/api/v1/items/${ITEM}`) {
 			return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(item) });
+		}
+		if (target.startsWith("https://anaxonda.github.io/dala/lib/capture.js")) {
+			return route.fulfill({ status: 200, contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: await readFile(new URL("../../vendor/dala/capture.js", import.meta.url), "utf8") });
 		}
 		if (request.isNavigationRequest() && target.startsWith(CHECK)) {
 			return route.fulfill({ status: 200, contentType: "text/html", body: PAGE("Bookmarklet test page") });
@@ -103,24 +107,29 @@ async function paste(page, links) {
 
 /** What dala's bookmarklet does on `opener`: opens epub-tools and hands it the page. */
 async function bookmarklet(context, opener) {
-	const [popup] = await Promise.all([
-		context.waitForEvent("page"),
-		opener.evaluate((shell) => {
-			const id = `test-${Math.random().toString(36).slice(2)}`;
-			window.__received = false;
-			addEventListener("message", (event) => {
-				if (event.data?.ready === id) {
-					event.source.postMessage({ id, page: { url: location.href, html: document.documentElement.outerHTML } }, "*");
-				}
-				if (event.data?.received === id) {
-					window.__received = true;
-				}
-			});
-			window.open(`${shell}?__dala_receive=${id}`);
-		}, url),
-	]);
-	await opener.waitForFunction(() => window.__received === true, null, { timeout: 20_000 });
+	// the real bookmarklet, exactly as Settings generates it, run on the opener as a tap would
+	const shell = context.pages().find((p) => p.url().startsWith(url)) ?? (await context.newPage());
+	if (!shell.url().startsWith(url)) await shell.goto(url);
+	const code = await shell.evaluate(async () => {
+		const dala = await import(new URL("vendor/dala/dala.js", location.href).href);
+		return String(await dala.bookmarklet(location.origin + location.pathname));
+	});
+	const source = decodeURIComponent(code.replace(/^javascript:/, ""));
+	const [popup] = await Promise.all([context.waitForEvent("page"), opener.evaluate((js) => (0, eval)(js), source)]);
+	await popup.waitForLoadState();
 	return popup;
+}
+
+/** The epub-tools tab the page landed in: the new one, or the open list it was handed to. */
+async function landed(context, selector = "#queue li.ok", timeout = 20_000) {
+	const end = Date.now() + timeout;
+	while (Date.now() < end) {
+		for (const p of context.pages()) {
+			if (!p.isClosed() && p.url().startsWith(url) && (await p.locator(selector).count().catch(() => 0))) return p;
+		}
+		await new Promise((r) => setTimeout(r, 200));
+	}
+	throw new Error(`no epub-tools tab shows ${selector}`);
 }
 
 const accessText = (page) => page.locator("#access").textContent();
@@ -217,8 +226,8 @@ for (const size of sizes) {
 				try {
 					const article = await context.newPage();
 					await article.goto(BLOCKED);
-					const tab = await bookmarklet(context, article);
-					await tab.waitForSelector("#queue li.ok", { timeout: 20_000 });
+					await bookmarklet(context, article);
+					const tab = await landed(context);
 					assert.match(await tab.locator("#queue li.ok").textContent(), /A blocked essay/);
 					await tab.waitForFunction(() => /Bookmarklet set up/.test(document.querySelector("#access")?.textContent ?? ""));
 					assert.match(await accessText(tab), /✓.*Bookmarklet set up \(used just now\) — open an article and tap it to add it here\./);
@@ -255,11 +264,10 @@ for (const size of sizes) {
 				await testPage.waitForLoadState();
 				assert.equal(testPage.url(), CHECK);
 				assert.match(await page.locator("#check-status").textContent(), /tap the bookmarklet/);
-				const tab = await bookmarklet(context, testPage);
-				await tab.waitForFunction(() => /Bookmarklet works/.test(document.querySelector("#toast")?.textContent ?? ""));
-				assert.equal(await tab.locator("#queue").isHidden(), true, "the test page isn't queued");
-				assert.match(await accessText(tab), /✓.*Bookmarklet set up \(used just now\)/);
-				await page.waitForFunction(() => /✓ Bookmarklet works/.test(document.querySelector("#check-status")?.textContent ?? ""));
+				// the bookmarklet's tab hands the page to this open list (and may close itself)
+				await bookmarklet(context, testPage);
+				await page.waitForFunction(() => /✓ Bookmarklet works/.test(document.querySelector("#check-status")?.textContent ?? ""), null, { timeout: 20_000 });
+				assert.equal(await page.locator("#queue li").count(), 0, "the test page isn't queued");
 				assert.match(await page.locator("#bookmarklet-status").textContent(), /Set up · used just now/);
 				await shot(page, `${size}-x-check-ok`);
 				clean(all, calls);
