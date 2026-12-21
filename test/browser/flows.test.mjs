@@ -199,6 +199,12 @@ for (const size of sizes) {
 				const pairs = await frame.locator(".pair").count();
 				assert.ok(pairs > 1000, `only ${pairs} pairs`);
 				await shot(page, `${size}-c-reader`);
+				// the reader's own Download ▾: the same formats as the page's menu; the page makes the file
+				await frame.locator("#bt-dl-toggle").click();
+				const offered = await frame.locator("#bt-dl-menu button").evaluateAll((items) => items.map((b) => b.dataset.format));
+				assert.deepEqual(offered.sort(), ["footnote", "inline", "original", "pdf", "plain", "reader-html"].sort());
+				const [inline] = await Promise.all([page.waitForEvent("download"), frame.locator('#bt-dl-menu button[data-format="inline"]').click()]);
+				assert.match(inline.suggestedFilename(), /\(inline\)\.epub$/);
 				await page.click("#reader-close");
 				noProblems(problems, calls);
 			} finally {

@@ -1051,6 +1051,21 @@ const itemOf = (book: Book): Item => ({
 	load: async () => book,
 });
 
+/** One download, from a menu here or the reader's own Download ▾. */
+async function downloadAs(item: Item, format: Format) {
+	try {
+		const book = await item.load();
+		if (format === "pdf") {
+			await printPdf(book);
+			return;
+		}
+		const prepared = await prepare(book, format);
+		saveFile(prepared.blob, prepared.name);
+	} catch (error) {
+		toast(message(error));
+	}
+}
+
 /** The actions for a made or saved book: Read now, Download ▾, Send / Share…. */
 function bookActions(item: Item, primary: boolean): HTMLElement[] {
 	const read = el("button", {
@@ -1061,7 +1076,7 @@ function bookActions(item: Item, primary: boolean): HTMLElement[] {
 	read.addEventListener("click", async () => {
 		try {
 			const book = await item.load();
-			await openReader(book.master, book.title, book.id);
+			await openReader(book.master, book.title, book.id, item);
 		} catch (error) {
 			toast(message(error));
 		}
@@ -1161,17 +1176,7 @@ function downloadMenu(item: Item): HTMLElement {
 				option.dataset.format = format;
 				option.addEventListener("click", async () => {
 					menu.open = false;
-					try {
-						const book = await item.load();
-						if (format === "pdf") {
-							await printPdf(book);
-							return;
-						}
-						const prepared = await prepare(book, format);
-						saveFile(prepared.blob, prepared.name);
-					} catch (error) {
-						toast(message(error));
-					}
+					await downloadAs(item, format);
 				});
 				return option;
 			}),
@@ -1201,9 +1206,13 @@ document.addEventListener("keydown", (event) => {
 
 // the reader, over the page
 let readerUrl: string | undefined;
-async function openReader(epub: Uint8Array, title: string, id?: string) {
+let readerItem: Item | undefined;
+async function openReader(epub: Uint8Array, title: string, id?: string, item?: Item) {
 	try {
-		let html = await call<string>("bitextual", "readerHtml", [epub.slice(), {}]);
+		// with a book behind it, the reader gets its own Download ▾ (the files are made here)
+		const options = item ? { download: { formats: formats(item).map((f) => f.format) } } : {};
+		let html = await call<string>("bitextual", "readerHtml", [epub.slice(), options]);
+		readerItem = item;
 		if (id && state.save) {
 			// the reader keeps its place under the saved book's id
 			html = html.replace(/<html(\s|>)/u, `<html data-book-id="${id.replace(/[^\w-]/g, "")}"$1`);
@@ -1230,6 +1239,7 @@ function closeReader(fromHistory = false) {
 	$("reader").hidden = true;
 	document.body.style.overflow = "";
 	$<HTMLIFrameElement>("reader-frame").src = "about:blank";
+	readerItem = undefined;
 	if (readerUrl) {
 		URL.revokeObjectURL(readerUrl);
 		readerUrl = undefined;
@@ -1243,8 +1253,16 @@ $("reader-close").addEventListener("click", () => closeReader());
 window.addEventListener("popstate", () => closeReader(true));
 window.addEventListener("message", (event) => {
 	// the reader's own back button
-	if (event.source === $<HTMLIFrameElement>("reader-frame").contentWindow && (event.data === "close" || event.data?.type === "close")) {
+	if (event.source !== $<HTMLIFrameElement>("reader-frame").contentWindow) {
+		return;
+	}
+	if (event.data === "close" || event.data?.type === "close") {
 		closeReader();
+	} else if (event.data?.type === "download" && readerItem) {
+		const format = event.data.format as Format;
+		if (formats(readerItem).some((f) => f.format === format)) {
+			void downloadAs(readerItem, format);
+		}
 	}
 });
 document.addEventListener("keydown", (event) => {
