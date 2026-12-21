@@ -290,6 +290,47 @@ function startLinks() {
 	}
 }
 
+/** "ask" | "always" | "never": whether blocked links go through dala's relay */
+function relayUse(): string {
+	return localStorage.getItem("epub-tools:relay") ?? "ask";
+}
+const RELAY = { url: "https://dala-page-relay.edibilia.workers.dev", turnstileSiteKey: "0x4AAAAAAG6ASs5Z4FZo_YJb" };
+let relayFetcher: unknown;
+const archivedAt = new Map<string, string>();
+/** One relay fetcher for the page (it keeps a short session after the Cloudflare check). */
+async function getRelay() {
+	if (!relayFetcher) {
+		const dala = await onPage("dala");
+		relayFetcher = dala.relay({
+			...RELAY,
+			onSource: ({ url, timestamp }: { url: string; timestamp?: string }) => {
+				if (timestamp) archivedAt.set(url, timestamp);
+			},
+			onError: (error: Error) => toast(error.message),
+		});
+	}
+	return relayFetcher;
+}
+/** A blocked link, fetched on this page through the relay. */
+async function relayRow(row: Row) {
+	row.status = "busy";
+	row.message = "via the relay…";
+	render();
+	try {
+		const dala = await onPage("dala");
+		row.capture = (await dala.capture(row.url, { fetcher: await getRelay() })) as Capture;
+		Object.assign(row, captureSummary(row.capture));
+		row.status = "ok";
+		row.relayed = true;
+		row.archived = archivedAt.get(row.url);
+		row.message = undefined;
+	} catch (error) {
+		row.status = "failed";
+		row.message = `The relay couldn't get it: ${message(error)}`;
+	}
+	render();
+}
+
 async function fetchRow(row: Row) {
 	row.status = "busy";
 	row.message = undefined;
@@ -302,6 +343,9 @@ async function fetchRow(row: Row) {
 		row.status = codeOf(error) === "cors" ? "blocked" : "failed";
 		// a blocked row says what to do in renderQueue
 		row.message = row.status === "blocked" ? undefined : message(error);
+		if (row.status === "blocked" && relayUse() === "always") {
+			return relayRow(row);
+		}
 	}
 	render();
 }
@@ -387,6 +431,14 @@ function renderQueue() {
 				: el("a", { className: "linked", href: linked.url, target: "_blank", rel: "noopener noreferrer", textContent: linked.label });
 			detail.append(" · ", note);
 			if (linked.hint) detail.append(" · ", linked.hint);
+		}
+		if (row.relayed) {
+			detail.append(" · ", row.archived ? `archived copy (${row.archived.slice(0, 4)}-${row.archived.slice(4, 6)}-${row.archived.slice(6, 8)})` : "via relay");
+		}
+		if (row.status === "blocked" && relayUse() !== "never") {
+			const viaRelay = el("button", { type: "button", className: "link", textContent: "Fetch it through the relay" });
+			viaRelay.addEventListener("click", () => void relayRow(row));
+			detail.append(viaRelay, " · or ");
 		}
 		if (row.status === "blocked") {
 			const open = el("a", { href: row.url, target: "_blank", rel: "noopener", textContent: "Open it" });
@@ -880,13 +932,17 @@ async function make() {
 				.map((row) => row.capture as Capture);
 			const each = $<HTMLSelectElement>("opt-split").value === "each";
 			const groups = each ? captures.map((c) => [c]) : [captures];
+			// pages that came through the relay get their pictures through it too, on this page
+			const relayed = new Set(state.rows.filter((row) => row.relayed).map((row) => row.capture));
 			for (const group of groups) {
-				const made = await call<{ epub: Uint8Array; omitted?: Omitted[] }>(
-					"dala",
-					"makeEpub",
-					[group, dalaOptions()],
-					{ long: 1, signal, onProgress: progress("Making the book") },
-				);
+				const made = group.some((c) => relayed.has(c))
+					? ((await (await onPage("dala")).makeEpub(group, { ...dalaOptions(), fetcher: await getRelay(), signal })) as { epub: Uint8Array; omitted?: Omitted[] })
+					: await call<{ epub: Uint8Array; omitted?: Omitted[] }>(
+							"dala",
+							"makeEpub",
+							[group, dalaOptions()],
+							{ long: 1, signal, onProgress: progress("Making the book") },
+						);
 				sources.push({
 					title: group[0]?.title ?? "Articles",
 					epub: made.epub,
@@ -1830,3 +1886,13 @@ async function start() {
 	}
 }
 void start();
+
+// Settings → Blocked links: whether to use dala's relay
+{
+	const relaySelect = $<HTMLSelectElement>("relay-use");
+	relaySelect.value = relayUse();
+	relaySelect.addEventListener("change", () => {
+		localStorage.setItem("epub-tools:relay", relaySelect.value);
+		render();
+	});
+}

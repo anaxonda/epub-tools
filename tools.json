@@ -29,13 +29,13 @@
 		"entry": "dala.js",
 		"local": "../dala-browser/web/build/site/lib",
 		"pages": "https://anaxonda.github.io/dala/lib/",
-		"commit": "08e2a870aa8a4e0e39aeb66ae572c87ef99a0548",
+		"commit": "1719dd647ddbf40f19e47db5b7e1ecd213bd7396",
 		"files": [
 			"dala.js",
 			"capture.js"
 		],
 		"sha256": {
-			"dala.js": "262f87feccaefabdec0e6f0dbffaaf6c10f1595d26a0dc9b5b877ebc2a5364e4",
+			"dala.js": "917607638d1cf5f4bd7287bac91bef7b7d36af4101f10716e36846f24b10ce5e",
 			"capture.js": "70474dc5b547ccb8cdf8dbdb8cf5378dde3bfaab18a85e51585a00b04fa53704"
 		}
 	}

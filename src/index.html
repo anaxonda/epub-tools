@@ -235,8 +235,12 @@
 	</div>
 	</div>
 
+	<h3>Blocked links</h3>
+	<p class="hint">When a site blocks this page from reading it, epub-tools can fetch the public page and its pictures through dala's relay. The relay sees the addresses it fetches, sends no cookies, and may use an archived copy (Internet Archive) when a site refuses it. Pages you're logged into still need the extension or bookmarklet.</p>
+	<p class="relay-row"><label for="relay-use">Use the relay:</label> <select id="relay-use"><option value="ask">Ask for each blocked link</option><option value="always">Always, for blocked links</option><option value="never">Never</option></select></p>
+
 	<h3>Privacy</h3>
-	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites. Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
+	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites, or through dala's relay if you allow it for blocked links. Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>
 
 	<h3>About</h3>
 	<ul class="about" id="about"></ul>

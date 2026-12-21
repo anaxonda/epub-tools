@@ -159,7 +159,7 @@ for (const size of sizes) {
 					assert.match(await accessText(page), /✓.*Extension connected — any site works, including ones you're logged into\./);
 					assert.equal(await page.locator("#access-setup").isHidden(), true);
 					const blocked = page.locator("#queue li.warn");
-					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Open it and use the extension\./);
+					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Fetch it through the relay · or Open it and use the extension\./);
 					await page.click("#open-settings");
 					assert.match(await page.locator("#extension-status").textContent(), /Connected in this browser \(version 2\.1\.0\)/);
 					if (name === "mark") await shot(page, `${size}-x-extension-settings`);
@@ -188,7 +188,7 @@ for (const size of sizes) {
 					}
 					assert.equal(await page.locator("#access").getAttribute("class"), "access warn");
 					const blocked = page.locator("#queue li.warn");
-					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Open it and tap the bookmarklet\./);
+					assert.match(await blocked.textContent(), /This site needs the bookmarklet or extension\. Fetch it through the relay · or Open it and tap the bookmarklet\./);
 					const link = blocked.locator("a", { hasText: "Open it" });
 					assert.equal(await link.getAttribute("href"), BLOCKED);
 					assert.equal(await link.getAttribute("target"), "_blank");
@@ -252,6 +252,29 @@ for (const size of sizes) {
 				} finally {
 					await context.close();
 				}
+			}
+		});
+
+		test("Blocked links: the relay is offered per link, can be set to always or never, and the choice is kept", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				await paste(page, [BLOCKED]);
+				await page.waitForSelector("#queue li.warn");
+				const offer = page.locator("#queue li.warn button", { hasText: "Fetch it through the relay" });
+				assert.equal(await offer.count(), 1, "offered for the blocked link");
+				await page.click("#open-settings");
+				const select = page.locator("#relay-use");
+				assert.equal(await select.inputValue(), "ask", "default: ask");
+				await select.selectOption("never");
+				await page.keyboard.press("Escape");
+				assert.equal(await offer.count(), 0, "not offered with Never");
+				await page.reload();
+				await page.click("#open-settings");
+				assert.equal(await page.locator("#relay-use").inputValue(), "never", "kept after reload");
+				assert.ok(!calls.some((c) => c.includes("dala-page-relay")), "nothing sent to the relay without asking");
+				clean(all, calls);
+			} finally {
+				await context.close();
 			}
 		});
 

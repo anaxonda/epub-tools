@@ -90,6 +90,9 @@ export type Row = {
 	status: "busy" | "ok" | "blocked" | "failed";
 	capture?: Capture;
 	message?: string;
+	/** fetched through dala's relay; `archived` is the Wayback timestamp if an archived copy was used */
+	relayed?: boolean;
+	archived?: string;
 	title?: string;
 	comments?: number;
 };

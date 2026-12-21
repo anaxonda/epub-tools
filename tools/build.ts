@@ -68,7 +68,8 @@ async function readerHashes(): Promise<{ scripts: string[]; styles: string[] }> 
 const reader = await readerHashes();
 const CSP = [
 	"default-src 'none'",
-	`script-src 'self' 'wasm-unsafe-eval' ${reader.scripts.join(" ")}`.trim(),
+	// Cloudflare Turnstile, for dala's relay (blocked links, only if allowed)
+	`script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com ${reader.scripts.join(" ")}`.trim(),
 	`style-src 'self' ${reader.styles.join(" ")}`.trim(),
 	"img-src 'self' data: blob:",
 	"font-src 'self' data: blob:",
@@ -77,7 +78,7 @@ const CSP = [
 	// this computer, and any https page (dala reads the pages you paste)
 	"connect-src 'self' https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
 	"worker-src 'self'",
-	"frame-src 'self' blob:",
+	"frame-src 'self' blob: https://challenges.cloudflare.com",
 	"base-uri 'none'",
 	"form-action 'none'",
 	"object-src 'none'",
