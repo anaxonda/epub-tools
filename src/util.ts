@@ -143,9 +143,12 @@ export function fileBase(title: string): string {
 	return base || "book";
 }
 
-export type FileKind = "epub" | "backup" | "html" | "unknown";
+export type FileKind = "epub" | "pdf" | "backup" | "html" | "unknown";
 /** What a dropped file is, from its first bytes and name. */
 export function fileKind(name: string, head: Uint8Array): FileKind {
+	if (new TextDecoder("latin1").decode(head.slice(0, 5)) === "%PDF-" || /\.pdf$/i.test(name)) {
+		return "pdf";
+	}
 	const zip = head[0] === 0x50 && head[1] === 0x4b;
 	if (zip) {
 		const text = new TextDecoder("latin1").decode(head.slice(30, 100));

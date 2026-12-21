@@ -15,6 +15,7 @@ import { textOf, unzip } from "./zip.mjs";
 const FIXTURES = process.env.FIXTURES ?? "/home/loki/projects/bilingual/bitextual/packages/test";
 const FRENCH = join(FIXTURES, "bovary.french.epub");
 const TINY = new URL("../fixtures/tiny.epub", import.meta.url).pathname;
+const TINY_PDF = new URL("../fixtures/tiny.pdf", import.meta.url).pathname;
 const SHOTS = process.env.SHOTS !== "0";
 /** Made in before(): Madame Bovary with chapters 1–3 machine-translated (a stub), a bilingual footnote EPUB. */
 const BILINGUAL = join(out, "bovary-bilingual.epub");
@@ -104,6 +105,23 @@ async function readerFrame(page) {
 
 for (const size of sizes) {
 	describe(`${browserName} ${size} · the book card`, () => {
+		test("a PDF → turned into an EPUB in the browser → its card; plain EPUB download has its text", async () => {
+			const { context, page, problems, calls } = await fresh(size);
+			try {
+				await openBook(page, TINY_PDF);
+				const card = await page.locator("#book-card").innerText();
+				assert.match(card, /tiny/i);
+				assert.equal(await page.locator("#reader:not([hidden])").count(), 0, "nothing opens");
+				await pick(page, "deliver");
+				const { name, bytes } = await download(page, "#deliver", "EPUB");
+				assert.match(name, /\.epub$/);
+				const text = [...unzip(bytes)].filter(([n]) => /\.x?html?$/.test(n)).map(([, b]) => b.toString("utf8")).join(" ");
+				assert.match(text, /text layer, so it can be turned into an EPUB/);
+				clean(problems, calls);
+			} finally {
+				await context.close();
+			}
+		});
 		test("a plain EPUB → its card, nothing opens; Read it → the reader with one bar; its Back returns", async () => {
 			const { context, page, problems, calls } = await fresh(size);
 			try {

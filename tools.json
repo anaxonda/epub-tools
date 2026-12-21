@@ -4,7 +4,7 @@
 		"entry": "bitextual.js",
 		"local": "../bilingual/bitextual/packages/web/dist/lib",
 		"pages": "https://anaxonda.github.io/bitextual-epub/lib/",
-		"commit": "222da732f74606d6c8d8d4ff3f36bd546556e564",
+		"commit": "49663c31076ef872d87a4d2e99404a6e09422e9f",
 		"files": [
 			"bitextual.js",
 			"hunalign.wasm",
@@ -24,7 +24,7 @@
 			"dictionaries/tur-eng.dic"
 		],
 		"sha256": {
-			"bitextual.js": "cfb14c3a22bed227baa1d8350973dc89b62e6f8224adce7438ef47b16b7d0e1f"
+			"bitextual.js": "b5d1940b05961c17a26045c8c2f0d26a31371a6b1cfc72957b403c503d4b4cc4"
 		}
 	},
 	"dala": {
@@ -32,14 +32,20 @@
 		"entry": "dala.js",
 		"local": "../dala-browser/web/build/site/lib",
 		"pages": "https://anaxonda.github.io/dala/lib/",
-		"commit": "1719dd647ddbf40f19e47db5b7e1ecd213bd7396",
+		"commit": "42a50d3cbcdfcd49900f2aee2c7867b793058d17",
 		"files": [
 			"dala.js",
-			"capture.js"
+			"capture.js",
+			"pdf.min.mjs",
+			"pdf.worker.min.mjs",
+			"pdfjs-LICENSE.txt"
 		],
 		"sha256": {
-			"dala.js": "917607638d1cf5f4bd7287bac91bef7b7d36af4101f10716e36846f24b10ce5e",
-			"capture.js": "70474dc5b547ccb8cdf8dbdb8cf5378dde3bfaab18a85e51585a00b04fa53704"
+			"dala.js": "ca002db7502b6d027f727801a1d3f6f157898034c807b31645ced4dbb96146d1",
+			"capture.js": "9987aecd035498d97ae8617209b5feab543487b678a97f9d3b1720d8af887846",
+			"pdf.min.mjs": "3a88402882cfa3e7e72c2c9b5149f52f0f88baf1c5b62aa11a41abdbc2072440",
+			"pdf.worker.min.mjs": "1e64c8240e54735ec5913b37acd5134747799cb8c6bb3777c70adbc01232d2aa",
+			"pdfjs-LICENSE.txt": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
 		}
 	}
 }

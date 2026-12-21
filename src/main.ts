@@ -200,8 +200,22 @@ async function openFile(file: File) {
 	if (kind === "unknown") {
 		showError(
 			"input-error",
-			"That isn't a file this page can open. Choose an EPUB, a reader page (.html) or a My books backup (.zip).",
+			"That isn't a file this page can open. Choose an EPUB, a PDF, a reader page (.html) or a My books backup (.zip).",
 		);
+		return;
+	}
+	if (kind === "pdf") {
+		$("summary").textContent = "Reading the PDF…";
+		try {
+			const dala = await onPage("dala");
+			const capture = await dala.fromPdf(bytes.slice(), { name: file.name });
+			const { epub } = await dala.makeEpub([capture], { ...dalaOptions() });
+			$("summary").textContent = "";
+			await chooseFile(file.name.replace(/\.pdf$/i, "") + ".epub", new Uint8Array(epub));
+		} catch (error) {
+			$("summary").textContent = "";
+			showError("input-error", error);
+		}
 		return;
 	}
 	await chooseFile(file.name, bytes);
@@ -357,6 +371,9 @@ async function getRelay() {
 		const dala = await onPage("dala");
 		relayFetcher = dala.relay({
 			...RELAY,
+			consented: true,
+			appName: "epub-tools",
+			addHint: "Open the page and tap the bookmarklet.",
 			onSource: ({ url, timestamp }: { url: string; timestamp?: string }) => {
 				if (timestamp) archivedAt.set(url, timestamp);
 			},
