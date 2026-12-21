@@ -313,13 +313,16 @@ for (const size of sizes) {
 				await page.locator("#queue li .grip").first().focus();
 				await page.keyboard.press("Alt+ArrowDown");
 				assert.deepEqual(await order(), ["two", "one", "three"]);
-				// drag the last row to the top
+				// drag the last row to the top (the whole list in view first: phones scroll)
+				await page.locator("#queue").scrollIntoViewIfNeeded();
 				const grip = await page.locator("#queue li .grip").nth(2).boundingBox();
 				const first = await page.locator("#queue li").first().boundingBox();
 				await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
 				await page.mouse.down();
 				await page.mouse.move(grip.x + grip.width / 2, first.y + 4, { steps: 8 });
+				await page.mouse.move(grip.x + grip.width / 2, first.y + 2, { steps: 4 });
 				await page.mouse.up();
+				for (let i = 0; i < 20 && (await order()).join() !== "three,two,one"; i++) await page.waitForTimeout(100);
 				assert.deepEqual(await order(), ["three", "two", "one"]);
 				await page.locator("#queue li .x").first().click();
 				assert.deepEqual(await order(), ["two", "one"]);
