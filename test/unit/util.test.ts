@@ -12,6 +12,7 @@ import {
 	isCheckPage,
 	parseLinks,
 	recommendedWay,
+	sharedText,
 	usedAgo,
 } from "../../src/util.ts";
 
@@ -120,4 +121,18 @@ test("sizes in plain units", () => {
 	assert.equal(formatSize(2 * 1024 ** 3), "2 GB");
 	assert.equal(formatSize(2.5 * 1024 ** 3), "2.5 GB");
 	assert.equal(formatSize(40 * 1024 ** 3), "40 GB");
+});
+
+test("what another app shared: a Shortcut's #add=, or Android's Share menu", () => {
+	const site = "https://example.org/epub-tools/";
+	const link = "https://news.example/a?b=1&c=2#part";
+	assert.equal(sharedText(site), undefined);
+	assert.equal(sharedText(`${site}#install`), undefined);
+	assert.equal(sharedText(`${site}?capture=1`), undefined);
+	assert.equal(sharedText(`${site}#add=${encodeURIComponent(link)}`), link);
+	assert.equal(sharedText(`${site}#add=${link}`), link, "not encoded: kept whole");
+	assert.equal(sharedText(`${site}#add=100%`), "100%", "not a valid encoding");
+	assert.deepEqual(parseLinks(sharedText(`${site}?title=News&text=${encodeURIComponent(`Look: ${link}`)}`) ?? ""), [link]);
+	assert.deepEqual(parseLinks(sharedText(`${site}?title=News&text=&url=${encodeURIComponent(link)}`) ?? ""), [link]);
+	assert.equal(sharedText(`${site}?text=`), "");
 });

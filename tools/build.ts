@@ -111,7 +111,7 @@ await Promise.all([
 const html = await readFile(join(root, "src/index.html"), "utf8");
 await writeFile(join(dist, "index.html"), html.replace("__CSP__", CSP));
 await cp(join(root, "src/style.css"), join(dist, "style.css"));
-const statics = ["favicon.svg", "print.html", "print.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"];
+const statics = ["favicon.svg", "theme.js", "print.html", "print.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"];
 for (const file of statics) {
 	await cp(join(root, "src", file), join(dist, file));
 }

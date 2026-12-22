@@ -13,6 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="epub-tools">
 <meta name="theme-color" content="#131518">
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="main.js"></script>
 </head>
@@ -241,6 +242,9 @@
 <dialog id="settings" aria-labelledby="settings-title">
 	<div class="dialog-head"><h2 id="settings-title" tabindex="-1" autofocus>Settings</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
 
+	<h3>Appearance</h3>
+	<p class="setting-row"><label for="theme">Light or dark:</label> <select id="theme"><option value="system">Same as the system</option><option value="light">Light</option><option value="dark">Dark</option></select><br><span class="hint small">The reader follows this too, unless you choose a theme there (Aa).</span></p>
+
 	<h3>My books</h3>
 	<label class="switch"><input type="checkbox" id="save-books" checked> <span>Save my books in this browser</span></label>
 	<p class="hint" id="save-note">On: your books stay here, on this device only, until you delete them.</p>
@@ -281,6 +285,16 @@
 	<div class="way" id="way-bookmarklet">
 		<h4>Bookmarklet <span class="tag" id="bookmarklet-tag"></span></h4>
 		<p class="hint">A bookmark that sends the page you're on here. Works in any browser, also on iPhone, iPad and Android.</p>
+		<details class="howto" id="when-bookmarklet"><summary>When do I need it?</summary>
+			<p class="hint">For most public pages you don't: paste the link, and if the site blocks this page, the relay fetches it.</p>
+			<p class="hint">Use the bookmarklet in a tab that shows:</p>
+			<ul class="hint">
+				<li><b>A page you're logged into or subscribe to.</b> The relay has none of your logins, so it gets only what the public sees.</li>
+				<li><b>A site that turns the relay away,</b> for example with an “Are you human?” check.</li>
+				<li><b>Something only your tab has,</b> such as comments you've opened or text that loaded as you scrolled.</li>
+			</ul>
+			<p class="hint">It's also the way in when the relay is off or has reached its daily limit. The extension does all of this too.</p>
+		</details>
 		<p class="way-status" id="bookmarklet-status" hidden></p>
 		<p><a id="bookmarklet" class="bookmarklet" href="#">Add to epub-tools</a> <span class="hint small" id="drag-hint">← drag this to your bookmarks bar</span></p>
 		<details class="howto" id="howto-ios"><summary>On iPhone or iPad</summary><ol>
@@ -297,6 +311,20 @@
 		<textarea id="bookmarklet-code" class="code" rows="3" readonly aria-label="Bookmarklet code" hidden></textarea>
 		<p class="after-forward" id="after-forward-row" hidden><label for="after-forward">After adding a page:</label> <select id="after-forward"><option value="close">Close the extra tab</option><option value="keep">Keep it open</option></select><br><span class="hint small">When epub-tools is already open in another tab, the bookmarklet's new tab hands the page over there. Only that extra tab is ever closed.</span></p>
 		<div class="check-row"><button type="button" class="secondary small" id="check-bookmarklet">Check it works</button> <span class="hint small" id="check-status" role="status"></span></div>
+	</div>
+	<div class="way" id="way-share">
+		<h4>Share from a phone</h4>
+		<p class="hint">Sends a page's link here from the Share menu. Only the link: a page you're logged into still needs the bookmarklet or the extension.</p>
+		<details class="howto" id="share-android"><summary>On Android</summary><ol>
+			<li>Install epub-tools with Chrome or Edge (<a href="#install">Install as an app</a>, above).</li>
+			<li>On a page you want, choose Share, then epub-tools.</li>
+		</ol></details>
+		<details class="howto" id="share-ios"><summary>On iPhone or iPad, with a Shortcut</summary><ol>
+			<li>In the Shortcuts app, make a new shortcut named “Add to epub-tools”. In its details, turn on Show in Share Sheet.</li>
+			<li>Add the action URL Encode, and give it the Shortcut Input.</li>
+			<li>Add the action Open URLs. For its address, paste this, then add the URL Encoded Text right after it:<br><code id="share-address"></code> <button type="button" class="link" id="copy-share-address">Copy</button></li>
+			<li>On a page you want, tap Share, then Add to epub-tools.</li>
+		</ol></details>
 	</div>
 	</div>
 

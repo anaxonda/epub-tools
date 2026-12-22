@@ -6,6 +6,12 @@
 	"start_url": "./",
 	"scope": "./",
 	"display": "standalone",
+	"launch_handler": { "client_mode": ["focus-existing", "auto"] },
+	"share_target": {
+		"action": "./",
+		"method": "GET",
+		"params": { "title": "title", "text": "text", "url": "url" }
+	},
 	"background_color": "#131518",
 	"theme_color": "#131518",
 	"icons": [

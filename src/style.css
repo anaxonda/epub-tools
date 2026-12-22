@@ -17,25 +17,24 @@
 	--radius: 14px;
 	color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-	:root {
-		--bg: #f7f5f1;
-		--panel: #ffffff;
-		--raised: #f1eee8;
-		--hover: #e9e5dd;
-		--text: #1e1c19;
-		--muted: #6b665d;
-		--line: #e3dfd6;
+/* set by theme.js: the choice in Settings, or the system's */
+:root[data-theme="light"] {
+	--bg: #f7f5f1;
+	--panel: #ffffff;
+	--raised: #f1eee8;
+	--hover: #e9e5dd;
+	--text: #1e1c19;
+	--muted: #6b665d;
+	--line: #e3dfd6;
 	--edge: #8a847a;
 	--button: #ffffff;
 	--field: #ffffff;
-		--accent: #96590f;
-		--accent-text: #ffffff;
-		--ok: #2f7d32;
-		--warn: #8a6200;
-		--danger: #b3261e;
-		color-scheme: light;
-	}
+	--accent: #96590f;
+	--accent-text: #ffffff;
+	--ok: #2f7d32;
+	--warn: #8a6200;
+	--danger: #b3261e;
+	color-scheme: light;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -326,7 +325,11 @@ dialog li { margin: 4px 0; }
 .way-status { font-size: 14px; color: var(--ok); }
 .check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; }
 .after-forward, .relay-row { margin: 12px 0 0; }
-.after-forward select { margin-left: 4px; }
+.after-forward select, .setting-row select { margin-top: 4px; }
+ul.hint { padding-left: 1.2em; margin: 4px 0 0; }
+ul.hint li { margin: 4px 0; }
+ul.hint b { color: var(--text); font-weight: 600; }
+#share-address { overflow-wrap: anywhere; }
 #check-status.ok { color: var(--ok); font-weight: 550; }
 .howto summary { cursor: pointer; font-size: 14px; color: var(--accent); margin-top: 6px; }
 .code { font: 12px ui-monospace, monospace; margin-top: 8px; }

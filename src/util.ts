@@ -23,6 +23,28 @@ export function parseLinks(text: string): string[] {
 	return found;
 }
 
+/**
+ * What another app shared, from the page's address: `#add=…` (an iPhone
+ * Shortcut, or any link; never sent to the server) or `?url=…&text=…`
+ * (Android's Share menu, see the manifest). Undefined when nothing was.
+ */
+export function sharedText(href: string): string | undefined {
+	const { hash, searchParams } = new URL(href);
+	if (hash.startsWith("#add=")) {
+		const text = hash.slice(5);
+		if (/^https?:\/\//i.test(text)) {
+			return text; // not encoded: as it is, whatever is in it
+		}
+		try {
+			return decodeURIComponent(text);
+		} catch {
+			return text;
+		}
+	}
+	const shared = ["url", "text", "title"].map((name) => searchParams.get(name));
+	return shared.some((part) => part !== null) ? shared.filter(Boolean).join("\n") : undefined;
+}
+
 /** "news.ycombinator.com" → "news.ycombinator.com", without "www.". */
 export function siteOf(url: string): string {
 	try {

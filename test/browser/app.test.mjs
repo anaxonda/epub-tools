@@ -79,6 +79,80 @@ describe(`${browserName} · as an app`, () => {
 		await context.close();
 	});
 
+	// articles aren't fetched here: only that their links arrive
+	const quiet = { beforeGoto: (context) => context.route((u) => u.hostname !== "127.0.0.1", (route) => route.abort()) };
+	const rows = (page, n) => page.waitForFunction((n) => document.querySelectorAll("#queue li").length === n, n);
+	const LINK = "https://news.example/a?b=1&c=2";
+
+	test("links shared from a phone are listed: by a Shortcut, and by Android's Share menu", async () => {
+		const { context, page, problems } = await open(browser, `${url}#add=${encodeURIComponent(LINK)}`, "phone", quiet);
+		await rows(page, 1);
+		assert.equal(page.url(), url, "out of the address, so a reload doesn't add it again");
+		// the page already open, its address changed
+		await page.evaluate(() => { location.hash = "add=https%3A%2F%2Fnews.example%2Ftwo"; });
+		await rows(page, 2);
+
+		// another tab: the list stays in one place, unless asked for here
+		const other = await context.newPage();
+		await other.goto(`${url}?title=Three&text=${encodeURIComponent("Read this https://news.example/three")}`);
+		await other.locator("#toast", { hasText: "Added to the list in your other epub-tools tab" }).waitFor();
+		assert.equal(other.url(), url);
+		await rows(page, 3);
+		await other.locator("#toast button").click();
+		await rows(other, 1);
+
+		const none = await context.newPage();
+		await none.goto(`${url}?text=hello`);
+		await none.locator("#toast", { hasText: "no link" }).waitFor();
+		assert.deepEqual(problems, []);
+		await context.close();
+	});
+
+	test("the installed app, already open, takes a shared link without reloading", async () => {
+		const { context, page } = await open(browser, url, "phone", {
+			...quiet,
+			init: () => {
+				Object.defineProperty(window, "launchQueue", { configurable: true, value: { setConsumer: (use) => { window.launch = use; } } });
+			},
+		});
+		await page.waitForFunction(() => window.launch);
+		await page.evaluate((u) => window.launch({ targetURL: u }), url);
+		await page.evaluate((u) => window.launch({ targetURL: `${u}?text=https%3A%2F%2Fnews.example%2Fone` }), url);
+		await rows(page, 1);
+		await context.close();
+	});
+
+	test("light or dark: the system's, or the choice in Settings, kept and followed by the reader", async () => {
+		const { context, page, problems } = await open(browser, url, "phone", quiet);
+		const looks = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, document.querySelector('meta[name="theme-color"]').content]);
+		const DARK = ["rgb(19, 21, 24)", "#131518"];
+		const LIGHT = ["rgb(247, 245, 241)", "#f7f5f1"];
+		assert.deepEqual(await looks(), DARK);
+		await page.emulateMedia({ colorScheme: "light" });
+		await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+		assert.deepEqual(await looks(), LIGHT);
+		await page.emulateMedia({ colorScheme: "dark" });
+		await page.click("#open-settings");
+		await page.selectOption("#theme", "light");
+		assert.deepEqual(await looks(), LIGHT);
+		await page.reload();
+		assert.deepEqual(await looks(), LIGHT, "kept");
+		await page.click("#open-settings");
+		assert.equal(await page.locator("#theme").inputValue(), "light");
+		// when the bookmarklet is needed, folded until asked for
+		assert.equal(await page.locator("#when-bookmarklet ul").isVisible(), false);
+		await page.click("#when-bookmarklet summary");
+		assert.match(await page.locator("#when-bookmarklet").innerText(), /logged into[\s\S]*relay/);
+		assert.equal(await page.locator("#share-address").textContent(), `${url}#add=`);
+		await page.keyboard.press("Escape");
+		await make(page, TINY);
+		await page.check('input[name="do"][value="read"]', { force: true });
+		const reader = await (await page.waitForSelector("#reader-frame", { timeout: 30_000 })).contentFrame();
+		await reader.waitForFunction(() => document.documentElement.dataset.theme === "light");
+		assert.deepEqual(problems, []);
+		await context.close();
+	});
+
 	test("an iPhone Home Screen app: saves through the share sheet, asks for a key", async () => {
 		const { context, page } = await open(browser, url, "phone", {
 			userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",

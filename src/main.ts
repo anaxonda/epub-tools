@@ -30,6 +30,7 @@ import {
 } from "./keys.ts";
 import { putPending, takePending } from "./pending.ts";
 import { type Prepared, saveFile, shareButton, shareSheet } from "./share.ts";
+import { initSharedLinks } from "./shared-links.ts";
 import { call, onPage, ToolFailure } from "./tools.ts";
 import type {
 	BookEntry,
@@ -62,6 +63,9 @@ import {
 	usedAgo,
 	type Way,
 } from "./util.ts";
+
+/** theme.js, which runs before the page is drawn */
+declare const siteTheme: { choice(): "system" | "light" | "dark"; choose(value: string): void };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
 	document.getElementById(id) as T;
@@ -2128,11 +2132,14 @@ async function openReader(epub: Uint8Array | string, title: string, id?: string,
 			URL.revokeObjectURL(readerUrl);
 		}
 		const frame = $<HTMLIFrameElement>("reader-frame");
+		// its "Auto" theme is the one chosen here; only as shown, not in the file
+		const theme = siteTheme.choice();
+		const shown = theme === "system" ? html : html.replace("<html ", `<html data-site-theme="${theme}" `);
 		if (inExtension) {
 			// a blob: page isn't "self" to an extension's policy; this is
-			frame.srcdoc = packagedReader(html);
+			frame.srcdoc = packagedReader(shown);
 		} else {
-			readerUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+			readerUrl = URL.createObjectURL(new Blob([shown], { type: "text/html" }));
 			frame.src = readerUrl;
 		}
 		frame.title = `Reader: ${title}`;
@@ -2583,6 +2590,8 @@ function renderWays() {
 		const ua = navigator.userAgent;
 		$<HTMLDetailsElement>("howto-ios").open = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 		$<HTMLDetailsElement>("howto-android").open = /Android/.test(ua);
+		$<HTMLDetailsElement>("share-ios").open = $<HTMLDetailsElement>("howto-ios").open;
+		$<HTMLDetailsElement>("share-android").open = $<HTMLDetailsElement>("howto-android").open;
 	}
 }
 $("check-bookmarklet").addEventListener("click", () => {
@@ -2793,6 +2802,20 @@ async function start() {
 			dala.receive?.((capture: Capture) => received(capture));
 		}
 	} catch {}
+	if (!inExtension) {
+		initSharedLinks({
+			add: (links) => {
+				if (state.running && state.input?.kind !== "links") {
+					toast("A book is being made. Share the link again when it's done.");
+					return;
+				}
+				closeReader();
+				addLinks(links.join("\n"));
+			},
+			collecting: () => state.input?.kind === "links" && state.rows.length > 0 && $("reader").hidden,
+			say: (text, action) => toast(text, action ? { ...action, ms: 15_000 } : { label: "OK", run: () => {}, ms: 8_000 }),
+		});
+	}
 	// back from OpenRouter's sign-in
 	const connected = await finishOpenRouter();
 	if (connected !== "none") {
@@ -2817,6 +2840,22 @@ async function start() {
 		render();
 		toast(connected === "connected" ? "OpenRouter connected" : "OpenRouter didn't finish connecting. Try again, or paste a key.");
 	}
+}
+{
+	const theme = $<HTMLSelectElement>("theme");
+	theme.value = siteTheme.choice();
+	theme.addEventListener("change", () => siteTheme.choose(theme.value));
+	const address = `${location.origin}${location.pathname}#add=`;
+	$("share-address").textContent = address;
+	$("copy-share-address").addEventListener("click", async () => {
+		try {
+			await navigator.clipboard.writeText(address);
+			toast("Copied");
+		} catch {
+			getSelection()?.selectAllChildren($("share-address"));
+			toast("Select and copy the address");
+		}
+	});
 }
 initInstall();
 keepOffline((reload) =>
