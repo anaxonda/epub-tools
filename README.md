@@ -9,7 +9,7 @@ One web page for books and web pages: open an EPUB or paste a few links, then re
 1. **What do you have?** Drop an EPUB (plain or bilingual), a reader page (.html) or a My books backup (.zip), or paste links to articles and discussions. A book shows as a **card** (title, author, language, chapters, size; "French + English" for a bilingual book). Nothing opens yet. Links go into a **queue** (✓ / ⚠ per page, the relay for blocked ones, drag a row by its ⋮⋮ grip or Alt+↑/↓ to reorder, × to remove). Pages that block other sites can come in through dala's bookmarklet or browser extension.
 2. **What do you want to do?** For a book:
    - **Read it** opens the reader right away.
-   - **Translate it**: Into, With (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), Chapters, Try a few paragraphs.
+   - **Translate it**: Into, With (free with Google Translate, or a language model through OpenRouter, OpenAI or a model on your computer), original and translation or the translation only, Chapters, Try a few paragraphs.
    - **Pair with the published translation**: choose that EPUB; Chapters; fill gaps with a language model.
    - **Take it apart** (a bilingual book): the original only, the translation only, or both as two books; Chapters.
    - **Download as… / Send**: every format (with Chapters in the menu) and Send / Share…, with no Make step.

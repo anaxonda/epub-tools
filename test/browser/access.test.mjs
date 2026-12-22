@@ -1,3 +1,4 @@
+import { textOf, unzip } from "./zip.mjs";
 import { readFile } from "node:fs/promises";
 // Sites that block other websites: the status line under the links (the
 // extension found, the bookmarklet remembered, or how to set one up), the
@@ -336,8 +337,8 @@ for (const size of sizes) {
 				await chooseLanguage(page, "French");
 				assert.equal(await page.locator("#translate-comments").isChecked(), true);
 				await page.click("#options > summary");
-				const box = async (id) => page.locator(id).boundingBox();
-				const [from, to] = [await box("#opt-from"), await box("#opt-to")];
+				// both at once: the page may still be settling
+				const [from, to] = await page.evaluate(() => ["opt-from", "opt-to"].map((id) => document.getElementById(id).getBoundingClientRect().toJSON()));
 				assert.ok(Math.abs(from.y - to.y) < 1 && Math.abs(from.width - to.width) < 1 && Math.abs(from.height - to.height) < 1, "the dates line up");
 				await page.locator("#machine").evaluate((e) => e.scrollIntoView());
 				await shot(page, `${size}-z-translate-options`);
@@ -425,6 +426,50 @@ for (const size of sizes) {
 				const [left, right] = await pair.locator("td").allTextContents();
 				assert.equal(right.trim(), left.trim().toUpperCase(), "each paragraph beside its translation");
 				assert.deepEqual(all().filter((p) => !/ERR_CONNECTION_RESET|NetworkError|net::|Cross-Origin/i.test(p)), []);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("machine translation in place of the original", async () => {
+			const { context, page, all } = await fresh(size);
+			const cors = { "access-control-allow-origin": "*" };
+			await context.route("https://english.example.org/**", (route) => route.fulfill({ headers: cors, contentType: "text/html", body: PAGE("An essay") }));
+			await context.route("https://translate.googleapis.com/**", (route) => {
+				const q = new URLSearchParams(route.request().postData() ?? "").get("q") ?? "";
+				return route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify([[[q.toUpperCase()]]]) });
+			});
+			try {
+				const made = async () => {
+					const [file] = await Promise.all([
+						page.waitForEvent("download"),
+						(async () => {
+							await page.locator("#result details.menu > summary").first().click();
+							await page.locator('#result .menu-list [data-format="plain"]').click();
+						})(),
+					]);
+					return textOf(unzip(await readFile(await file.path())));
+				};
+				await paste(page, ["https://english.example.org/essay"]);
+				await page.check('input[value="book-translate"]', { force: true });
+				await chooseLanguage(page, "French");
+				await page.click("#options > summary");
+				assert.equal(await page.locator("#opt-display").isVisible(), true);
+				await page.check('input[name="keep"][value="translation"]', { force: true });
+				assert.equal(await page.locator("#opt-display").isVisible(), false, "nothing to show the translation next to");
+				await shot(page, `${size}-z-translation-only`);
+				await page.click("#make");
+				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
+				assert.doesNotMatch(await page.locator("#result-books").innerText(), /English \+ French/);
+				const text = await made();
+				assert.match(text, /SOME WORDS/);
+				assert.doesNotMatch(text, /Some words/, "the original is replaced");
+				// it's an ordinary book in the other language: one EPUB, one PDF, no bilingual styles
+				await page.locator("#result details.menu > summary").first().click();
+				const offered = await page.locator("#result .menu-list [data-format]").evaluateAll((l) => l.map((b) => b.dataset.format));
+				assert.ok(offered.includes("plain") && offered.includes("pdf") && !offered.includes("inline"), offered.join());
+				assert.ok(offered.includes("original"), "the original can still be downloaded");
+				assert.deepEqual(all().filter((x) => /pageerror|CSP/.test(x)), []);
 			} finally {
 				await context.close();
 			}
@@ -652,15 +697,23 @@ for (const size of sizes) {
 			}
 		});
 
-		test("an EPUB only: no status line (and the examples are linked)", async () => {
+		test("an EPUB only: no status line (and what the site does, with an example)", async () => {
 			const { context, page, all, calls } = await fresh(size);
 			try {
-				const example = page.locator(".examples a", { hasText: "Candide" });
+				// what the site does: a list, folded on a phone; the example always in sight
+				const example = page.locator(".about a:visible", { hasText: "Candide" });
+				assert.equal(await example.count(), 1);
 				assert.equal(await example.getAttribute("href"), "https://anaxonda.github.io/bitextual-epub/examples/candide.html");
-				assert.match(await page.locator(".examples").textContent(), /See an example:\s*Candide, French with the published English translation/);
-				if (size === "desktop") {
-					const box = await page.locator(".examples").boundingBox();
-					assert.ok(box.height < 30, "one line on desktop");
+				assert.equal(await page.locator("#about-list").isVisible(), size === "desktop");
+				assert.equal(await page.locator("#about-toggle").isVisible(), size === "phone");
+				if (size === "phone") {
+					const drop = await page.locator("#drop").boundingBox();
+					assert.ok(drop.y < 500, `the upload box stays near the top (${drop.y})`);
+					await page.click("#about-toggle");
+					assert.equal(await page.locator("#about-list li").count(), 6);
+					assert.equal(await page.locator("#about-list").isVisible(), true);
+					await page.click("#about-toggle");
+					assert.equal(await page.locator("#about-list").isVisible(), false);
 				}
 				await page.waitForTimeout(1500);
 				assert.equal(await page.locator("#access").isHidden(), true);

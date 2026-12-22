@@ -22,11 +22,21 @@
 </header>
 
 <main>
-<p class="lede">Open a book or a few web pages: read it here, add a translation or take one out, download it in any style or send it to your e-reader. It all happens in this browser; nothing is uploaded.</p>
-<ul class="examples" aria-label="Examples">
-	<li><span>See an example:</span></li>
-	<li><a href="https://anaxonda.github.io/bitextual-epub/examples/candide.html" target="_blank" rel="noopener" id="example-candide"><i>Candide</i>, French with the published English translation</a></li>
-</ul>
+<section class="about" aria-labelledby="about-title">
+	<h1 id="about-title">Read, translate and convert books and web pages</h1>
+	<p class="about-short"><span>Try it: <a href="https://anaxonda.github.io/bitextual-epub/examples/candide.html" target="_blank" rel="noopener"><i>Candide</i>, in French and English</a></span> <button type="button" class="link" id="about-toggle" aria-expanded="false" aria-controls="about-list">What can it do?</button></p>
+	<div id="about-list">
+		<ul>
+			<li><b>Save web pages as a book:</b> paste links to articles, blog posts or discussions, with or without the comments.</li>
+			<li><b>Translate:</b> add a translation to each paragraph, or replace the original with it, free with Google Translate or with your own AI key.</li>
+			<li><b>Pair two different language editions:</b> have a book and its published translation? Combine them paragraph by paragraph.</li>
+			<li><b>Read here:</b> side by side or with popups. Look up words, highlight, and save words for Anki. <span class="about-try">Try it: <a href="https://anaxonda.github.io/bitextual-epub/examples/candide.html" target="_blank" rel="noopener" id="example-candide"><i>Candide</i>, in French and English</a>.</span></li>
+			<li><b>Download or send:</b> EPUB, PDF or web page, or share to Kindle, Kobo and other e-readers.</li>
+			<li><b>Take apart:</b> get the original or the translation back out of a bilingual book.</li>
+		</ul>
+	</div>
+	<p class="about-privacy">Free, no account. Your books stay in this browser. Text you translate goes to the translator you pick, and links that can't be read directly go through our relay.</p>
+</section>
 
 <section class="step" id="step-input" aria-labelledby="step-input-title">
 	<h2 id="step-input-title"><span class="num">1</span>What do you have?</h2>
@@ -71,7 +81,7 @@
 		<label class="choice" data-for="bilingual"><input type="radio" name="do" value="apart"><span><b>Take it apart</b><small>The original or the translation alone</small></span></label>
 		<label class="choice" data-for="file"><input type="radio" name="do" value="deliver"><span><b>Download as… / Send</b><small>EPUB, web page or PDF, or to your e-reader</small></span></label>
 		<label class="choice" data-for="links"><input type="radio" name="do" value="book"><span><b>Make a book</b><small>One EPUB of these pages</small></span></label>
-		<label class="choice" data-for="links"><input type="radio" name="do" value="book-translate"><span><b>Make it and translate it</b><small>With a translation of each paragraph</small></span></label>
+		<label class="choice" data-for="links"><input type="radio" name="do" value="book-translate"><span><b>Make it and translate it</b><small>Beside the original, or in its place</small></span></label>
 	</div>
 
 	<div id="machine" class="panel" hidden>
@@ -85,6 +95,12 @@
 					<option value="compatible">A language model on my computer</option>
 				</select>
 			</label>
+		</div>
+		<div class="field"><span id="keep-label">The book will have</span>
+			<div class="segmented" role="radiogroup" aria-labelledby="keep-label">
+				<label><input type="radio" name="keep" value="both" checked><span>Original and translation</span></label>
+				<label><input type="radio" name="keep" value="translation"><span>Translation only</span></label>
+			</div>
 		</div>
 		<div id="model-box" hidden>
 			<div class="key-box" id="key-box">

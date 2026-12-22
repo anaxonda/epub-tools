@@ -57,10 +57,17 @@ h3 { font-size: 14px; font-weight: 600; margin: 22px 0 6px; }
 .brand { color: var(--text); text-decoration: none; font-weight: 650; font-size: 18px; letter-spacing: -0.01em; }
 .brand span { color: var(--accent); padding: 0 1px; }
 main { max-width: 720px; margin: 0 auto; padding: 0 20px 32px; }
-.lede { color: var(--muted); margin: 14px 0 20px; max-width: 36em; }
-.lede:has(+ .examples) { margin-bottom: 8px; }
-.examples { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 14px; color: var(--muted); }
-.examples a { text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
+/* what the site does: a list; on a phone folded, with the example still in sight */
+.about { margin: 14px 0 22px; }
+.about h1 { font-size: 21px; line-height: 1.3; margin: 0 0 10px; }
+.about ul { margin: 0; padding-left: 1.15em; }
+.about li { margin: 5px 0; color: var(--muted); }
+.about li::marker { color: var(--accent); }
+.about b { color: var(--text); font-weight: 600; }
+.about a { text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
+.about p { margin: 8px 0 0; color: var(--muted); }
+.about .about-privacy { font-size: 14px; }
+.about .about-short { display: none; }
 
 /* One look per role, so it's plain what to do with a thing:
    to click = raised, with an outline (the main one filled); to type in = sunken;
@@ -377,3 +384,8 @@ h2[tabindex="-1"]:focus { outline: none; }
 /* a long menu (its chapters open) scrolls inside itself, on screen */
 .menu-list { max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
 .menu-list .chapter-tools button { display: inline; padding: 2px 4px; }
+@media (max-width: 560px) {
+	.about h1 { font-size: 19px; }
+	.about .about-short { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 0 0 8px; }
+	.about-try, .about:has(#about-toggle[aria-expanded="false"]) #about-list { display: none; }
+}

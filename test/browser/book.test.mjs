@@ -329,6 +329,9 @@ for (const size of sizes) {
 					await pages.locator("section.print-chapter").first().waitFor({ state: "attached", timeout: 60_000 });
 					assert.equal((await pages.locator(".bitextual-inline-translation").count()) > 0, translations, `${format}: translations`);
 					assert.equal((await pages.locator("table.pair").count()) > 0, pairs, `${format}: columns`);
+					if (format !== "pdf-translation") {
+						assert.doesNotMatch(await pages.locator(".print-contents").innerText(), /Chapter \d/, `${format}: the book's own chapter names`);
+					}
 				}
 				clean(problems, calls);
 			} finally {

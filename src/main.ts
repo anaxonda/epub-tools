@@ -865,6 +865,11 @@ function setChoice(wanted: Choice | undefined) {
 }
 /** The choices that make a new book (and so have a Make it step). */
 const makesBook = (c: Choice | undefined) => c === "translate" || c === "pair" || c === "apart" || c === "book" || c === "book-translate";
+/** Machine translation in place of the original, rather than next to it. */
+const translationOnly = () => document.querySelector<HTMLInputElement>('input[name="keep"]:checked')?.value === "translation";
+for (const input of document.querySelectorAll('input[name="keep"]')) {
+	input.addEventListener("change", () => render());
+}
 const translating = () => choice() === "translate" || choice() === "book-translate";
 for (const input of choiceInputs) {
 	input.addEventListener("change", () => {
@@ -1445,6 +1450,11 @@ async function make() {
 					[original.slice(), translateOptions(input.kind === "links" ? { chapters: withoutComments(chapters) } : {})],
 					{ long: 1, signal, onProgress: progress("Translating"), onReport },
 				);
+				if (translationOnly()) {
+					progress("Putting the translation in place")(0, 0);
+					// what wasn't translated (comments, chapters left out) stays as it was
+					master = await call<Uint8Array>("bitextual", "convert", [master, { to: "translation", keepUntranslated: true, paragraphBreaks: breaks() }]);
+				}
 			} else if (c === "pair" && state.translation && !isBilingual(input)) {
 				const fill = $<HTMLInputElement>("fill").checked;
 				master = await call<Uint8Array>(
@@ -2398,6 +2408,11 @@ function openSettings(at?: Way) {
 	}
 }
 $("open-settings").addEventListener("click", () => openSettings());
+// on a phone the list of what the site does is folded
+$("about-toggle").addEventListener("click", () => {
+	const toggle = $("about-toggle");
+	toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+});
 settings.addEventListener("click", (event) => {
 	if (event.target === settings) {
 		const box = settings.getBoundingClientRect();
@@ -2655,6 +2670,7 @@ function render() {
 	// options: only what applies
 	$("opt-links").hidden = input?.kind !== "links";
 	$("opt-translation").hidden = !(translating() || c === "pair");
+	$("opt-display").closest("label")!.hidden = translating() && translationOnly();
 	$("opt-glossary-row").hidden = !translating();
 	$("opt-inline").hidden = !(two || translating() || c === "pair");
 
