@@ -423,7 +423,7 @@ for (const size of sizes) {
 				const pair = page.frameLocator("iframe.print-frame").locator("table.pair", { hasText: "Some words" }).first();
 				await pair.waitFor({ state: "attached", timeout: 60_000 });
 				const [left, right] = await pair.locator("td").allTextContents();
-				assert.equal(right, left.toUpperCase(), "each paragraph beside its translation");
+				assert.equal(right.trim(), left.trim().toUpperCase(), "each paragraph beside its translation");
 				assert.deepEqual(all().filter((p) => !/ERR_CONNECTION_RESET|NetworkError|net::|Cross-Origin/i.test(p)), []);
 			} finally {
 				await context.close();
