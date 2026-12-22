@@ -162,7 +162,7 @@ for (const size of sizes) {
 				await page.locator("#deliver details.menu > summary").click();
 				await page.waitForSelector("#deliver .menu-list button[data-format]");
 				const labels = await page.locator("#deliver .menu-list button[data-format]").evaluateAll((b) => b.map((x) => x.dataset.format));
-				assert.deepEqual(labels, ["plain", "reader-html", "pdf"]);
+				assert.deepEqual(labels, ["plain", "pdf", "reader-html"]);
 				await shot(page, problems, `${size}-card-deliver`);
 				await page.locator("#deliver details.menu > summary").click();
 				const epub = await download(page, "#deliver", "EPUB");
@@ -230,7 +230,7 @@ for (const size of sizes) {
 				const frame = await readerFrame(page);
 				const id = await page.locator("#book-list li.book").getAttribute("data-id");
 				const menu = await frame.locator("#bt-dl-menu button[data-format]").evaluateAll((b) => b.map((x) => x.dataset.format));
-				assert.deepEqual(menu, ["footnote", "inline", "plain", "translation", "reader-html", "pdf", "pdf-side", "pdf-translation"]);
+				assert.deepEqual(menu, ["footnote", "inline", "plain", "translation", "pdf", "pdf-side", "pdf-translation", "reader-html"]);
 				assert.equal(await frame.locator("#bt-dl-menu [data-chapters]").count(), 1, "Only some chapters…");
 				// what the reader posts for "Only some chapters…" → chapter 2
 				const [file] = await Promise.all([
@@ -298,6 +298,38 @@ for (const size of sizes) {
 				await card.locator('button:has-text("Take apart")').click();
 				await page.waitForFunction(() => document.querySelector('input[name="do"][value="apart"]')?.checked);
 				assert.equal(await page.locator("#apart").isVisible(), true);
+				clean(problems, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("PDF of an opened bilingual book: every style, one chapter", async () => {
+			const { context, page, problems, calls } = await fresh(size);
+			try {
+				await page.addInitScript(() => { window.print = () => {}; });
+				await page.reload();
+				await openBook(page, BILINGUAL);
+				await pick(page, "deliver");
+				const menu = page.locator("#deliver details.menu").first();
+				await menu.locator("summary").click();
+				await menu.locator(".menu-group").first().waitFor();
+				assert.deepEqual(await menu.locator(".menu-group").allTextContents(), ["EPUB", "PDF", "Other"]);
+				await menu.locator(".menu-chapters").click();
+				await menu.locator('.menu-chapter-list button:has-text("None")').click();
+				await menu.locator('.menu-chapter-list input[value="2"]').check();
+				const box = await menu.locator(".menu-list").boundingBox();
+				assert.ok(box.y >= 0, "the open menu stays on screen");
+				await menu.locator("summary").click();
+				for (const [format, translations, pairs] of [["pdf", true, false], ["pdf-side", true, true], ["pdf-translation", false, false]]) {
+					await page.evaluate(() => document.querySelector("iframe.print-frame")?.remove());
+					await menu.locator("summary").click();
+					await menu.locator(`[data-format="${format}"]`).click();
+					const pages = page.frameLocator("iframe.print-frame");
+					await pages.locator("section.print-chapter").first().waitFor({ state: "attached", timeout: 60_000 });
+					assert.equal((await pages.locator(".bitextual-inline-translation").count()) > 0, translations, `${format}: translations`);
+					assert.equal((await pages.locator("table.pair").count()) > 0, pairs, `${format}: columns`);
+				}
 				clean(problems, calls);
 			} finally {
 				await context.close();

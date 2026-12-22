@@ -367,3 +367,13 @@ h2[tabindex="-1"]:focus { outline: none; }
 .dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; max-width: 340px; }
 .dates input { height: 40px; -webkit-appearance: none; appearance: none; }
 #translate-comments-row { margin-top: 12px; }
+
+/* download styles grouped by file type */
+.menu-group { padding: 8px 10px 0; font-size: 11px; font-weight: 650; letter-spacing: .05em; color: var(--muted); }
+.menu-type { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.menu-style { display: inline-block; }
+.menu-style::first-letter { text-transform: uppercase; }
+.menu-list button { padding-block: 6px; }
+/* a long menu (its chapters open) scrolls inside itself, on screen */
+.menu-list { max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
+.menu-list .chapter-tools button { display: inline; padding: 2px 4px; }

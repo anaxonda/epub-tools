@@ -1685,7 +1685,6 @@ function formats(item: Item): { format: Format; label: string; note: string }[] 
 	} else {
 		list.push({ format: "plain", label: "EPUB", note: "For any e-reader" });
 	}
-	list.push({ format: "reader-html", label: "Web page (.html)", note: "Opens in any browser, offline" });
 	if (bilingual(item.meta)) {
 		list.push({ format: "pdf", label: "PDF, translation underneath", note: "Through the print dialog" });
 		list.push({ format: "pdf-side", label: "PDF, side by side", note: "Original left, translation right" });
@@ -1693,6 +1692,7 @@ function formats(item: Item): { format: Format; label: string; note: string }[] 
 	} else {
 		list.push({ format: "pdf", label: "PDF", note: "Through the print dialog" });
 	}
+	list.push({ format: "reader-html", label: "Web page (.html)", note: "Opens in any browser, offline" });
 	if (item.hasOriginal) {
 		list.push({ format: "original", label: "Original file", note: "As opened or first made" });
 	}
@@ -1933,7 +1933,11 @@ function downloadMenu(item: Item, primary = false): HTMLElement {
 			return;
 		}
 		const options = formats(item).map(({ format, label, note }) => {
-			const option = el("button", { type: "button", role: "menuitem" }, label, el("small", { textContent: note }));
+			// "PDF, side by side" under a "PDF" heading; its full name stays for screen readers
+			const [, type, style] = /^(EPUB|PDF), (.+)$/.exec(label) ?? [];
+			const name = type && style ? [el("span", { className: "menu-type", textContent: `${type}, ` }), el("span", { className: "menu-style", textContent: style })] : [label];
+			const option = el("button", { type: "button", role: "menuitem" }, el("span", {}, ...name), el("small", { textContent: note }));
+			option.dataset.group = type ?? "Other";
 			option.dataset.format = format;
 			option.disabled = picked?.length === 0 && format !== "original";
 			option.addEventListener("click", async () => {
@@ -1943,10 +1947,15 @@ function downloadMenu(item: Item, primary = false): HTMLElement {
 			return option;
 		});
 		const many = Number(item.meta.chapters ?? item.info?.chapters.length ?? 0) > 1;
-		list.replaceChildren(...options, ...(many ? [chapterToggle, chapterList] : []));
+		const grouped = bilingual(item.meta)
+			? options.flatMap((option, index) =>
+					option.dataset.group === options[index - 1]?.dataset.group ? [option] : [el("div", { className: "menu-group", role: "presentation", textContent: option.dataset.group ?? "" }), option],
+				)
+			: options;
+		list.replaceChildren(...grouped, ...(many ? [chapterToggle, chapterList] : []));
 		// open upwards when there's no room below
 		const box = menu.getBoundingClientRect();
-		menu.classList.toggle("up", window.innerHeight - box.bottom < 380 && box.top > 380);
+		menu.classList.toggle("up", window.innerHeight - box.bottom < list.offsetHeight + 12 && box.top > list.offsetHeight + 12);
 		menu.classList.toggle("right", window.innerWidth - box.left < 260);
 	});
 	return menu;
