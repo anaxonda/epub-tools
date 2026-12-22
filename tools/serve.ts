@@ -47,9 +47,10 @@ export function serve(dir: string, port: number) {
 			response.writeHead(404).end("not found");
 		}
 	});
-	return new Promise<typeof server>((ok) =>
-		server.listen(port, "127.0.0.1", () => ok(server)),
-	);
+	return new Promise<typeof server>((ok, fail) => {
+		server.once("error", fail); // such as: the port is taken
+		server.listen(port, "127.0.0.1", () => ok(server));
+	});
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
