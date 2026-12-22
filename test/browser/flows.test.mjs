@@ -211,7 +211,7 @@ for (const size of sizes) {
 				// the reader's own Download ▾: the same formats as the page's menu; the page makes the file
 				await frame.locator("#bt-dl-toggle").click();
 				const offered = await frame.locator("#bt-dl-menu button").evaluateAll((items) => items.map((b) => b.dataset.format));
-				assert.deepEqual(offered.filter(Boolean).sort(), ["footnote", "inline", "original", "pdf", "plain", "reader-html", "translation"].sort());
+				assert.deepEqual(offered.filter(Boolean).sort(), ["footnote", "inline", "original", "pdf", "pdf-side", "pdf-translation", "plain", "reader-html", "translation"].sort());
 				const [inline] = await Promise.all([page.waitForEvent("download"), frame.locator('#bt-dl-menu button[data-format="inline"]').click()]);
 				assert.match(inline.suggestedFilename(), /\(inline\)\.epub$/);
 				await frame.locator("#bt-back").click();

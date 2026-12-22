@@ -230,7 +230,7 @@ for (const size of sizes) {
 				const frame = await readerFrame(page);
 				const id = await page.locator("#book-list li.book").getAttribute("data-id");
 				const menu = await frame.locator("#bt-dl-menu button[data-format]").evaluateAll((b) => b.map((x) => x.dataset.format));
-				assert.deepEqual(menu, ["footnote", "inline", "plain", "translation", "reader-html", "pdf"]);
+				assert.deepEqual(menu, ["footnote", "inline", "plain", "translation", "reader-html", "pdf", "pdf-side", "pdf-translation"]);
 				assert.equal(await frame.locator("#bt-dl-menu [data-chapters]").count(), 1, "Only some chapters…");
 				// what the reader posts for "Only some chapters…" → chapter 2
 				const [file] = await Promise.all([

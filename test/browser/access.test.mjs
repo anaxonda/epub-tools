@@ -394,6 +394,8 @@ for (const size of sizes) {
 			const cors = { "access-control-allow-origin": "*" };
 			await context.route("https://english.example.org/**", (route) =>
 				route.fulfill({ headers: cors, contentType: "text/html", body: PAGE("An essay").replace("<html>", '<html lang="en">') }));
+			await page.addInitScript(() => { window.print = () => {}; });
+			await page.reload();
 			let asked = 0;
 			await context.route("https://translate.googleapis.com/**", (route) => {
 				if (asked++ === 0) return route.abort("connectionreset");
@@ -410,6 +412,18 @@ for (const size of sizes) {
 				await page.click("#make");
 				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
 				assert.ok(asked >= 2, "tried again after the lost connection");
+				// the PDF's pages set the translation apart from the original
+				await page.locator("#result details.menu > summary").first().click();
+				await page.locator("#result .menu-list button", { hasText: "PDF, translation underneath" }).click();
+				const printed = page.frameLocator("iframe.print-frame").locator(".bitextual-inline-translation").first();
+				await printed.waitFor({ state: "attached", timeout: 60_000 });
+				assert.deepEqual(await printed.evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).borderLeftWidth]), ["italic", "2px"]);
+				await page.locator("#result details.menu > summary").first().click();
+				await page.locator("#result .menu-list button", { hasText: "PDF, side by side" }).click();
+				const pair = page.frameLocator("iframe.print-frame").locator("table.pair", { hasText: "Some words" }).first();
+				await pair.waitFor({ state: "attached", timeout: 60_000 });
+				const [left, right] = await pair.locator("td").allTextContents();
+				assert.equal(right, left.toUpperCase(), "each paragraph beside its translation");
 				assert.deepEqual(all().filter((p) => !/ERR_CONNECTION_RESET|NetworkError|net::|Cross-Origin/i.test(p)), []);
 			} finally {
 				await context.close();

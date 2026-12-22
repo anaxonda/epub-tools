@@ -1660,8 +1660,10 @@ const itemOf = (book: Book): Item => ({
 	load: async () => book,
 });
 
-type Format = "footnote" | "inline" | "plain" | "translation" | "reader-html" | "pdf" | "original";
-const FORMATS: Format[] = ["footnote", "inline", "plain", "translation", "reader-html", "pdf", "original"];
+type PdfFormat = "pdf" | "pdf-side" | "pdf-translation";
+type Format = "footnote" | "inline" | "plain" | "translation" | "reader-html" | PdfFormat | "original";
+const FORMATS: Format[] = ["footnote", "inline", "plain", "translation", "reader-html", "pdf", "pdf-side", "pdf-translation", "original"];
+const isPdf = (format: Format): format is PdfFormat => format.startsWith("pdf");
 type Making = { chapters?: number[]; breaks?: string; from?: string };
 
 const bilingual = (meta: BookMeta) =>
@@ -1684,7 +1686,13 @@ function formats(item: Item): { format: Format; label: string; note: string }[] 
 		list.push({ format: "plain", label: "EPUB", note: "For any e-reader" });
 	}
 	list.push({ format: "reader-html", label: "Web page (.html)", note: "Opens in any browser, offline" });
-	list.push({ format: "pdf", label: "PDF", note: "Through the print dialog" });
+	if (bilingual(item.meta)) {
+		list.push({ format: "pdf", label: "PDF, translation underneath", note: "Through the print dialog" });
+		list.push({ format: "pdf-side", label: "PDF, side by side", note: "Original left, translation right" });
+		list.push({ format: "pdf-translation", label: "PDF, translation only", note: languageName(item.meta.translationLanguage) || "Without the original" });
+	} else {
+		list.push({ format: "pdf", label: "PDF", note: "Through the print dialog" });
+	}
 	if (item.hasOriginal) {
 		list.push({ format: "original", label: "Original file", note: "As opened or first made" });
 	}
@@ -1739,8 +1747,8 @@ async function prepare(book: Book, format: Format, making: Making = {}): Promise
 async function downloadAs(item: Item, format: Format, making: Making = {}) {
 	try {
 		const book = await item.load();
-		if (format === "pdf") {
-			await printPdf(book, making);
+		if (isPdf(format)) {
+			await printPdf(book, format, making);
 			return;
 		}
 		if (format !== "original" && (making.chapters || format !== "plain" || bilingual(book.meta))) {
@@ -1753,19 +1761,71 @@ async function downloadAs(item: Item, format: Format, making: Making = {}) {
 	}
 }
 
+/** The print pages leave out the book's own styles, so translations are set apart here. */
+const PRINT_TRANSLATION_CSS = `
+	.bitextual-inline-translation { margin: .2em 0 1em 1em; padding: 0 0 0 .8em; border-left: 2px solid #999; text-indent: 0; font-size: .92em; line-height: 1.35; font-style: italic; color: #444; break-before: avoid; }
+	span.bitextual-inline-translation { display: block; }
+	.bitextual-inline-in { margin-left: 0; }
+	table.pair { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 .5em; }
+	table.pair > tbody > tr > td { width: 50%; vertical-align: top; padding: 0 0 0 .9em; border: 0; }
+	table.pair > tbody > tr > td:first-child { padding: 0 .9em 0 0; }
+	table.pair > tbody > tr > td + td { border-left: 1px solid #bbb; }
+	table.pair td > :first-child { margin-top: 0; }
+	table.pair p.bitextual-inline-translation { margin: 0; border-left: 0; }
+	li > table.pair > tbody > tr > td { vertical-align: baseline; }
+	table.pair p.bitextual-inline-translation { padding: 0; }
+`;
+
+/** Print pages with each paragraph and its translation in two columns (a table row, so long ones run over pages). */
+function sideBySide(html: string): string {
+	const doc = new DOMParser().parseFromString(html, "text/html");
+	const cell = (...nodes: Node[]) => {
+		const td = doc.createElement("td");
+		td.append(...nodes);
+		return td;
+	};
+	const table = (left: Node[], right: Node[]) => {
+		const pair = doc.createElement("table");
+		pair.className = "pair";
+		pair.insertRow().append(cell(...left), cell(...right));
+		return pair;
+	};
+	for (const translation of doc.querySelectorAll<HTMLElement>(".bitextual-inline-translation:not(.bitextual-inline-in)")) {
+		const original = translation.previousElementSibling;
+		// inside running text or a table there's no room for columns: it stays underneath
+		if (!original || translation.tagName === "SPAN" || original.classList.contains("bitextual-inline-translation")) {
+			continue;
+		}
+		if (translation.tagName === "P") {
+			const place = doc.createComment("");
+			original.before(place);
+			place.replaceWith(table([original], [translation]));
+		} else {
+			// list items: the columns go inside the item, which keeps its number or bullet
+			const content = [...original.childNodes];
+			original.append(table(content, [...translation.childNodes]));
+			translation.remove();
+			original.querySelector(":scope > table.pair td:last-child")?.classList.add("bitextual-inline-translation");
+		}
+	}
+	return `<!doctype html>${doc.documentElement.outerHTML}`;
+}
+
 /** PDF: dala's print pages, shown in print.html, then the browser's print dialog. */
-async function printPdf(book: Book, making: Making = {}) {
+async function printPdf(book: Book, format: PdfFormat, making: Making = {}) {
 	const { chapters } = making;
 	const source = chapters && making.from ? making.from : book.master;
 	const copy = () => (typeof source === "string" ? source : source.slice());
 	const epub =
 		bilingual(book.meta)
-			? await call<Uint8Array>("bitextual", "convert", [copy(), { to: "inline", paragraphBreaks: making.breaks ?? breaks(), chapters }])
+			? await call<Uint8Array>("bitextual", "convert", [copy(), { to: format === "pdf-translation" ? "translation" : "inline", paragraphBreaks: making.breaks ?? breaks(), chapters }])
 			: chapters || typeof source === "string" || book.meta.kind === "reader-html"
 				? await call<Uint8Array>("bitextual", "convert", [copy(), { to: "plain", chapters }])
 				: (source as Uint8Array);
 	toast("Preparing the pages to print…");
-	const html = await call<string>("dala", "printHtml", [epub.slice(), pageSize(), {}], { long: 2 });
+	const pages = await call<string>("dala", "printHtml", [epub.slice(), pageSize(), {}], { long: 2 });
+	const styled = pages.replace("</style>", () => `${PRINT_TRANSLATION_CSS}</style>`);
+	const html = format === "pdf-side" ? sideBySide(styled) : styled;
 	document.querySelector("iframe.print-frame")?.remove();
 	const frame = el("iframe", { className: "print-frame", title: "Print", src: "print.html" });
 	frame.setAttribute("aria-hidden", "true");
