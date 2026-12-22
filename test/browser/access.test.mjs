@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { chooseLanguage, browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
+import { chooseLanguage, settled, browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
 import { ITEM, item } from "./hn.mjs";
 
 const TINY = new URL("../fixtures/tiny.epub", import.meta.url).pathname;
@@ -108,6 +108,7 @@ async function paste(page, links) {
 	await page.fill("#links", links.join("\n"));
 	await page.press("#links", "Enter");
 	await page.waitForFunction(() => document.querySelectorAll("#queue li.busy").length === 0 && document.querySelectorAll("#queue li").length > 0, null, { timeout: 30_000 });
+	await settled(page);
 }
 
 /** What dala's bookmarklet does on `opener`: opens epub-tools and hands it the page. */
@@ -349,7 +350,10 @@ for (const size of sizes) {
 				await page.check("#translate-comments");
 				await page.click("#make");
 				await page.waitForFunction(() => document.querySelector("#progress").hidden && document.querySelector("#result-books").children.length > 0, null, { timeout: 90_000 });
-				assert.ok(sent.length > without + 200, `comments sent only when asked for (${without}, ${sent.length})`);
+				assert.doesNotMatch(sent.slice(0, without), /Small tools that do one thing well/);
+				const comments = sent.slice(without);
+				assert.match(comments, /Small tools that do one thing well[\s\S]*And easier to replace[\s\S]*The pipe format/);
+				assert.doesNotMatch(comments, /[↑→⏮⏭]/, "names' arrows aren't sent");
 				assert.deepEqual(all().filter((x) => /pageerror|CSP/.test(x)), []);
 			} finally {
 				await context.close();

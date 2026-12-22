@@ -329,10 +329,17 @@ for (const size of sizes) {
 					await pages.locator("section.print-chapter").first().waitFor({ state: "attached", timeout: 60_000 });
 					assert.equal((await pages.locator(".bitextual-inline-translation").count()) > 0, translations, `${format}: translations`);
 					assert.equal((await pages.locator("table.pair").count()) > 0, pairs, `${format}: columns`);
-					if (format !== "pdf-translation") {
-						assert.doesNotMatch(await pages.locator(".print-contents").innerText(), /Chapter \d/, `${format}: the book's own chapter names`);
-					}
+					assert.equal(await pages.locator(".print-contents").count(), 0, `${format}: no contents page for one chapter`);
+					assert.match(await pages.locator("style").first().textContent(), /@top-center/, `${format}: the book is named`);
 				}
+				await page.evaluate(() => document.querySelector("iframe.print-frame")?.remove());
+				await menu.locator("summary").click();
+				if (!(await menu.locator('.menu-chapter-list input[value="3"]').isVisible())) await menu.locator(".menu-chapters").click();
+				await menu.locator('.menu-chapter-list input[value="3"]').check();
+				await menu.locator('[data-format="pdf"]').click();
+				const contents = page.frameLocator("iframe.print-frame").locator(".print-contents");
+				await contents.waitFor({ state: "attached", timeout: 60_000 });
+				assert.doesNotMatch(await contents.innerText(), /Chapter \d/, "the book's own chapter names");
 				clean(problems, calls);
 			} finally {
 				await context.close();

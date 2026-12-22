@@ -6,6 +6,7 @@
 // tab only. Other epub-tools tabs hear about it over a BroadcastChannel: the
 // bookmarklet opens a new tab, and "Check it works" waits in the first one.
 
+import { extensionVersion, inExtension } from "./extension-page.ts";
 import { onPage } from "./tools.ts";
 
 export type ExtensionInfo = { version?: string; capabilities: string[] };
@@ -24,7 +25,7 @@ export function onAccessChange(listener: () => void) {
 
 // ---- the extension
 
-let extension: ExtensionInfo | null = null;
+let extension: ExtensionInfo | null = inExtension ? { version: extensionVersion(), capabilities: [] } : null;
 let detecting: Promise<ExtensionInfo | null> | undefined;
 
 export const extensionInfo = () => extension;
@@ -73,7 +74,7 @@ function ping(timeout: number): Promise<ExtensionInfo | null> {
  * the ping, else the page mark. Never throws; null when there's none.
  */
 export function detectExtension(timeout = 1200): Promise<ExtensionInfo | null> {
-	detecting ??= (async () => {
+	detecting ??= inExtension ? Promise.resolve(extension) : (async () => {
 		let info: ExtensionInfo | null = null;
 		// biome-ignore lint/suspicious/noExplicitAny: an untyped bundle
 		let dala: Record<string, any> | undefined;

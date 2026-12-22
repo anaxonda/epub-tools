@@ -122,7 +122,7 @@ select { background: var(--button); cursor: pointer; }
 textarea { resize: vertical; display: block; }
 .links-label { display: block; font-weight: 600; font-size: 15px; margin-bottom: 6px; }
 #links { min-height: 62px; }
-.links-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.links-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 14px; margin-top: 8px; }
 
 /* the opened book */
 .book-card { display: grid; grid-template-columns: 48px 1fr auto; gap: 14px; align-items: center; }
@@ -357,8 +357,8 @@ dialog li { margin: 4px 0; }
 h2[tabindex="-1"]:focus { outline: none; }
 
 /* choosing a language */
-.pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 190px; text-align: left; background: var(--button); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 12px; cursor: pointer; }
-.pick::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.picker { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 190px; text-align: left; background: var(--button); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 12px; cursor: pointer; }
+.picker::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 #languages[open] { display: flex; flex-direction: column; width: min(420px, calc(100vw - 24px)); height: min(620px, calc(100dvh - 32px)); max-height: none; overflow: hidden; padding-bottom: 8px; }
 #languages-title:focus { outline: none; }
 #language-search { flex: none; margin-top: 6px; }

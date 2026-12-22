@@ -52,7 +52,7 @@
 		<div class="links-box">
 		<label class="links-label" for="links">Paste links to articles, posts or discussions</label>
 		<textarea id="links" rows="2" placeholder="https://…  one or more links" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-		<div class="links-actions"><button type="button" class="secondary" id="add-links" disabled>Add links</button></div>
+		<div class="links-actions"><button type="button" class="link" id="popup-queue" hidden></button> <button type="button" class="secondary" id="add-links" disabled>Add links</button></div>
 		</div>
 	</div>
 	<div id="book-card" class="book-card" hidden>
@@ -86,7 +86,7 @@
 
 	<div id="machine" class="panel" hidden>
 		<div class="row">
-			<div class="field"><span id="target-label">Into</span><button type="button" class="pick" id="target" aria-haspopup="dialog" aria-labelledby="target-label target-name"><span id="target-name"></span></button></div>
+			<div class="field"><span id="target-label">Into</span><button type="button" class="picker" id="target" aria-haspopup="dialog" aria-labelledby="target-label target-name"><span id="target-name"></span></button></div>
 			<label class="field grow"><span>With</span>
 				<select id="provider">
 					<option value="google">Free · Google Translate</option>
@@ -204,6 +204,8 @@
 	</div>
 </section>
 
+<p id="unfinished" class="hint" hidden><span id="unfinished-count"></span> <a href="../app/index.html" target="_blank">See it</a></p>
+
 <section class="books" id="books" aria-labelledby="books-title">
 	<div class="books-head">
 		<h2 id="books-title">My books</h2>
@@ -245,6 +247,12 @@
 	<ul class="keys" id="keys"></ul>
 	<label class="check small"><input type="checkbox" id="remember-settings"> Remember keys I add on this device</label>
 
+	<div class="extension-only" hidden>
+	<h3>Extension options</h3>
+	<p class="hint">Site logins, blocked pages, the relay and keyboard shortcuts are in <a href="../options.html" target="_blank">the extension's options</a>. They apply here too.</p>
+	</div>
+
+	<div class="site-only">
 	<h3>Save pages from any site</h3>
 	<p class="hint">Optional. Most links work without this. For pages you're logged into, or that can't be fetched, use dala's browser extension or its bookmarklet. Either takes about 30 seconds to set up.</p>
 	<div class="ways" id="ways">
@@ -290,6 +298,7 @@
 			<p class="hint small" id="relay-status" role="status"></p>
 		</div>
 	</details>
+	</div>
 
 	<h3>Privacy</h3>
 	<p class="hint">This page has no server of its own: your files and books never leave this browser. Pages you paste are fetched from their own sites, or, when a site blocks this page, through dala's relay (you can turn that off above). Translation sends the text only to the service you choose (Google, OpenRouter, OpenAI, or a model on your computer).</p>

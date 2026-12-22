@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the dala relay's daily use every half hour
+
+[Timer]
+OnCalendar=*:11/30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -81,7 +81,21 @@ export async function open(browser, url, size, options = {}) {
 export const out = join(root, "test-out");
 
 /** Choose the language to translate into, as a reader would. */
+/** Until nothing is being fetched and the page has stopped moving (a result can add a line above what's clicked next). */
+export async function settled(page) {
+	await page.waitForFunction(() => !/fetching the article/.test(document.querySelector("#queue")?.textContent ?? ""), null, { timeout: 30_000 });
+	await page.evaluate(async () => {
+		const height = () => document.documentElement.scrollHeight;
+		const start = performance.now();
+		for (let last = height(), since = start; performance.now() - since < 250 && performance.now() - start < 5000; ) {
+			await new Promise((ok) => setTimeout(ok, 50));
+			if (height() !== last) [last, since] = [height(), performance.now()];
+		}
+	});
+}
+
 export async function chooseLanguage(page, name) {
+	await settled(page);
 	await page.click("#target");
 	await page.fill("#language-search", name);
 	await page.press("#language-search", "Enter");

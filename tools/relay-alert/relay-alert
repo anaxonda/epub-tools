@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# A desktop notification when the shared relay nears its daily limit, reaches
+# it, or stops answering: once per day and level. relay-alert --test shows one.
+set -euo pipefail
+usage=${RELAY_USAGE:-https://dala-page-relay.edibilia.workers.dev/usage}
+seen=${XDG_STATE_HOME:-$HOME/.local/state}/relay-alert
+day=$(date -u +%F)
+if [ "${1:-}" = --test ]; then
+	level="test alert"; detail="Relay alerts work."; rm -f "$seen"
+elif reply=$(curl -fsS --max-time 20 --retry 3 --retry-delay 20 --retry-all-errors "$usage") &&
+	used=$(jq -er '.used | numbers' <<<"$reply") && limit=$(jq -er '.limit | numbers' <<<"$reply"); then
+	percent=$((used * 100 / limit))
+	echo "$used of $limit used today"
+	if [ "$percent" -ge 100 ]; then level="daily limit reached"
+	elif [ "$percent" -ge 80 ]; then level="over 80% of the daily limit"
+	else exit 0; fi
+	detail="$used of $limit requests used today. The count resets at midnight UTC."
+else
+	# offline here is not the relay's fault
+	curl -fsS --max-time 10 -o /dev/null https://www.cloudflare.com/cdn-cgi/trace || exit 0
+	level="not answering"
+	detail="The Worker may be down, or Cloudflare's free daily limit is used up."
+fi
+grep -Fxqs "$day $level" "$seen" && exit 0
+notify-send --urgency=critical --app-name="dala relay" "Relay: $level" "$detail"
+mkdir -p "$(dirname "$seen")"
+echo "$day $level" >> "$seen"

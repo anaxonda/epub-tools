@@ -1,0 +1,6 @@
+[Unit]
+Description=Check the dala relay's daily use
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/relay-alert

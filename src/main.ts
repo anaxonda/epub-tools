@@ -16,6 +16,7 @@ import {
 	startCheck,
 	viaOf,
 } from "./access.ts";
+import { captureHere, extensionState, inExtension, keepDownloads, moveKeptBooks, onSentPages, packagedReader } from "./extension-page.ts";
 import {
 	connectOpenRouter,
 	finishOpenRouter,
@@ -374,7 +375,8 @@ function startLinks() {
 
 /** "ask" | "always" | "never": whether blocked links go through dala's relay */
 function relayUse(): string {
-	return localStorage.getItem("epub-tools:relay") ?? "always";
+	// inside the extension, its own options decide
+	return inExtension ? "never" : localStorage.getItem("epub-tools:relay") ?? "always";
 }
 /** The first time the relay is used without being asked for, say so (once). */
 function relayNotice() {
@@ -492,7 +494,10 @@ async function fetchArticle(row: Row, relay = false) {
 	};
 	const work = async () => {
 		try {
-			if (relay) {
+			if (inExtension) {
+				article.capture = await captureHere(article.url, (url, at) => archivedAt.set(url, at));
+				article.archived = archivedAt.get(article.url);
+			} else if (relay) {
 				await viaRelay();
 			} else {
 				try {
@@ -528,6 +533,20 @@ async function fetchRow(row: Row) {
 	row.status = "busy";
 	row.message = undefined;
 	render();
+	if (inExtension) {
+		try {
+			row.capture = await captureHere(row.url, (url, at) => archivedAt.set(url, at));
+			Object.assign(row, captureSummary(row.capture));
+			row.status = "ok";
+			row.archived = archivedAt.get(row.url);
+			void fetchArticle(row);
+		} catch (error) {
+			row.status = codeOf(error) === "cors" ? "blocked" : "failed";
+			row.message = row.status === "blocked" ? "The extension couldn't read it" : message(error);
+		}
+		render();
+		return;
+	}
 	try {
 		row.capture = await call<Capture>("dala", "capture", [row.url, {}], { long: 1 });
 		Object.assign(row, captureSummary(row.capture));
@@ -664,7 +683,7 @@ function renderQueue() {
 		if (row.extension) {
 			detail.append(" · via the extension");
 		}
-		if (row.relayed) {
+		if (row.relayed || row.archived) {
 			detail.append(" · ", row.archived ? archivedText(row.archived) : "via relay");
 		}
 		if (row.status === "blocked" && relayUse() !== "never") {
@@ -674,7 +693,7 @@ function renderQueue() {
 		}
 		if (row.status === "blocked") {
 			const open = el("a", { href: row.url, target: "_blank", rel: "noopener", textContent: "Open it" });
-			detail.append(open, extensionInfo() ? " and use the extension." : " and tap the bookmarklet.");
+			detail.append(open, inExtension ? ", then choose Add page in the extension." : extensionInfo() ? " and use the extension." : " and tap the bookmarklet.");
 		}
 		const text = el("div", { className: "t" }, el("b", { textContent: title }), detail);
 		if (row.status === "failed") {
@@ -1773,17 +1792,26 @@ async function downloadAs(item: Item, format: Format, making: Making = {}) {
 
 /** The print pages leave out the book's own styles, so translations are set apart here. */
 const PRINT_TRANSLATION_CSS = `
-	.bitextual-inline-translation { margin: .2em 0 1em 1em; padding: 0 0 0 .8em; border-left: 2px solid #999; text-indent: 0; font-size: .92em; line-height: 1.35; font-style: italic; color: #444; break-before: avoid; }
+	.bitextual-inline-translation { margin: -.2em 0 .85em .85em; padding: 0 0 0 .65em; border-left: 2px solid #d0d0d0; text-indent: 0; font-size: .9em; line-height: 1.34; font-style: italic; color: #555; break-before: avoid; }
 	span.bitextual-inline-translation { display: block; }
 	.bitextual-inline-in { margin-left: 0; }
-	table.pair { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 .5em; }
+	table.pair { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 .7em; }
 	table.pair > tbody > tr > td { width: 50%; vertical-align: top; padding: 0 0 0 .9em; border: 0; }
 	table.pair > tbody > tr > td:first-child { padding: 0 .9em 0 0; }
-	table.pair > tbody > tr > td + td { border-left: 1px solid #bbb; }
+	table.pair > tbody > tr > td + td { border-left: 1px solid #d0d0d0; }
 	table.pair td > :first-child { margin-top: 0; }
-	table.pair p.bitextual-inline-translation { margin: 0; border-left: 0; }
+	table.pair td > :last-child { margin-bottom: 0; }
+	table.pair p.bitextual-inline-translation { margin: 0; border-left: 0; padding: 0; break-before: auto; }
 	li > table.pair > tbody > tr > td { vertical-align: baseline; }
-	table.pair p.bitextual-inline-translation { padding: 0; }
+	/* a heading's translation is a heading too */
+	table.pair.pair-heading { break-inside: avoid; break-after: avoid; }
+	table.pair.pair-heading :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; line-height: 1.25; }
+	table.pair.pair-heading p.bitextual-inline-translation { font-size: 1em; line-height: 1.25; font-weight: bold; }
+	table.pair.pair-h1 { font-size: 1.3em; }
+	table.pair.pair-h2 { font-size: 1.15em; margin-top: 1em; }
+	/* captions */
+	figure table.pair { width: 92%; margin: .3em auto .5em; }
+	figure table.pair :is(figcaption, .image-caption, p, p.bitextual-inline-translation) { margin: 0; max-width: none; font-size: .82em; line-height: 1.25; font-style: italic; text-align: left; color: #555; }
 `;
 
 /** Print pages with each paragraph and its translation in two columns (a table row, so long ones run over pages). */
@@ -1809,7 +1837,11 @@ function sideBySide(html: string): string {
 		if (translation.tagName === "P") {
 			const place = doc.createComment("");
 			original.before(place);
-			place.replaceWith(table([original], [translation]));
+			const pair = table([original], [translation]);
+			if (/^H[1-6]$/.test(original.tagName)) {
+				pair.classList.add("pair-heading", `pair-${original.tagName.toLowerCase()}`);
+			}
+			place.replaceWith(pair);
 		} else {
 			// list items: the columns go inside the item, which keeps its number or bullet
 			const content = [...original.childNodes];
@@ -2084,9 +2116,14 @@ async function openReader(epub: Uint8Array | string, title: string, id?: string,
 		if (readerUrl) {
 			URL.revokeObjectURL(readerUrl);
 		}
-		readerUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
 		const frame = $<HTMLIFrameElement>("reader-frame");
-		frame.src = readerUrl;
+		if (inExtension) {
+			// a blob: page isn't "self" to an extension's policy; this is
+			frame.srcdoc = packagedReader(html);
+		} else {
+			readerUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+			frame.src = readerUrl;
+		}
 		frame.title = `Reader: ${title}`;
 		$("reader").hidden = false;
 		document.body.style.overflow = "hidden";
@@ -2102,6 +2139,7 @@ function closeReader(fromHistory = false) {
 	}
 	$("reader").hidden = true;
 	document.body.style.overflow = "";
+	$<HTMLIFrameElement>("reader-frame").removeAttribute("srcdoc");
 	$<HTMLIFrameElement>("reader-frame").src = "about:blank";
 	readerItem = undefined;
 	readerHtmlText = undefined;
@@ -2447,6 +2485,7 @@ saveSwitch.addEventListener("change", async () => {
 	state.save = save;
 	localStorage.setItem("epub-tools:save", save ? "on" : "off");
 	setSaving(save);
+	keepDownloads(save);
 	if (!save) {
 		forgetPositions();
 	}
@@ -2656,7 +2695,8 @@ function render() {
 		$("key-ready").hidden = !status;
 		$("key-entry").hidden = Boolean(status);
 		$("key-status").textContent = status;
-		$("connect").hidden = p !== "openrouter";
+		// the sign-in can only return to a website
+		$("connect").hidden = p !== "openrouter" || inExtension;
 		$("key-or").hidden = p !== "openrouter";
 		remember.closest("label")!.hidden = Boolean(status);
 	}
@@ -2691,11 +2731,41 @@ function render() {
 
 // ------------------------------------------------------------------ start
 
+/** Inside the extension: the popup's pages and queue, its kept books, unfinished downloads. */
+async function startInExtension() {
+	for (const part of document.querySelectorAll<HTMLElement>(".site-only")) {
+		part.hidden = true;
+	}
+	for (const part of document.querySelectorAll<HTMLElement>(".extension-only")) {
+		part.hidden = false;
+	}
+	await onSentPages((capture) => (capture.html || capture.responses ? received(capture) : addLinks(capture.url)));
+	const { queue, drafts } = await extensionState();
+	const bring = $<HTMLButtonElement>("popup-queue");
+	bring.hidden = !queue.length;
+	bring.textContent = `Add the ${queue.length === 1 ? "link" : `${queue.length} links`} from the popup's queue`;
+	bring.addEventListener("click", () => {
+		bring.hidden = true;
+		addLinks(queue.join("\n"));
+	});
+	const unfinished = $("unfinished");
+	unfinished.hidden = !drafts;
+	$("unfinished-count").textContent = drafts === 1 ? "A download didn't finish." : `${drafts} downloads didn't finish.`;
+	const moved = !state.save ? 0 : await moveKeptBooks(async (title, epub) => {
+		const info = await call<BookInfo>("bitextual", "describeEpub", [epub.slice()]);
+		await call("books", "put", [state.save, { title: info.title || title, master: epub, meta: { ...metaOf(info), source: "web" } }]);
+	});
+	if (moved) {
+		void renderBooks();
+	}
+}
+
 async function start() {
 	if (!state.save) {
 		forgetPositions();
 	}
 	setSaving(state.save);
+	keepDownloads(state.save);
 	render();
 	void renderBooks();
 	void detectExtension();
@@ -2706,7 +2776,11 @@ async function start() {
 			linkedStatus = dala.linkedStatus;
 			render();
 		}
-		dala.receive?.((capture: Capture) => received(capture));
+		if (inExtension) {
+			await startInExtension();
+		} else {
+			dala.receive?.((capture: Capture) => received(capture));
+		}
 	} catch {}
 	// back from OpenRouter's sign-in
 	const connected = await finishOpenRouter();
