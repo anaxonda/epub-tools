@@ -54,6 +54,40 @@ export function languageName(code: string | undefined, locale = "en"): string {
 	}
 }
 
+/** Languages to translate into (Google Translate's codes; language models take their names). */
+export const TARGETS =
+	"af sq am ar hy az eu be bn bs bg ca zh-CN zh-TW hr cs da nl en eo et fil fi fr gl ka de el gu ht ha he hi hu is ig id ga it ja kn kk km rw ko ku ky lo la lv lt lb mk mg ms ml mt mi mr mn my ne no fa pl pt pt-PT pa ro ru sm gd sr sn sd si sk sl so es su sw sv tg ta tt te th tr tk uk ur ug uz vi cy xh yi yo zu".split(" ");
+const TARGET_NAMES: Record<string, [string, string]> = {
+	"zh-CN": ["Chinese (Simplified)", "简体中文"],
+	"zh-TW": ["Chinese (Traditional)", "繁體中文"],
+	pt: ["Portuguese (Brazil)", "Português (Brasil)"],
+	"pt-PT": ["Portuguese (Portugal)", "Português (Portugal)"],
+	ku: ["Kurdish (Kurmanji)", "Kurdî"],
+};
+/** A target's name in English and in the language itself. */
+export function targetNames(code: string): { name: string; own: string } {
+	const [name, own] = TARGET_NAMES[code] ?? [languageName(code), languageName(code, code)];
+	return { name, own: own === code || own === name ? "" : own };
+}
+const plainText = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Languages matching a search by either name or by code; names that start with it first. */
+export function searchTargets(codes: readonly string[], query: string): string[] {
+	const wanted = plainText(query.trim());
+	if (!wanted) {
+		return [...codes];
+	}
+	const rank = (code: string) => {
+		const { name, own } = targetNames(code);
+		const texts = [plainText(name), plainText(own)];
+		return code.toLowerCase() === wanted ? 0 : texts.some((t) => t.startsWith(wanted)) ? 1 : texts.some((t) => t.includes(wanted)) ? 2 : 3;
+	};
+	return codes
+		.map((code) => ({ code, rank: rank(code) }))
+		.filter((item) => item.rank < 3)
+		.sort((a, b) => a.rank - b.rank)
+		.map((item) => item.code);
+}
+
 /** The browser's language as a base code: "en-GB" → "en". */
 export function browserLanguage(languages: readonly string[]): string {
 	for (const tag of languages) {

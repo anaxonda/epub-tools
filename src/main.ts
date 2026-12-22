@@ -40,6 +40,9 @@ import type {
 } from "./types.ts";
 import {
 	browserLanguage,
+	searchTargets,
+	TARGETS,
+	targetNames,
 	CHECK_PAGE,
 	captureSummary,
 	describeBook,
@@ -776,7 +779,10 @@ const way: Way = recommendedWay(navigator.userAgent, navigator.maxTouchPoints ??
 function renderAccess() {
 	const line = $("access");
 	const checkedHere = checkState() === "ok" && !state.input;
-	line.hidden = !((state.input?.kind === "links" && state.rows.length) || checkedHere);
+	const blocked = state.rows.some((row) => row.status === "blocked" || row.article?.status === "blocked");
+	// with the relay on, links just work: the extension and bookmarklet only come up for a page it couldn't read
+	const relayed = relayUse() === "always";
+	line.hidden = !((state.input?.kind === "links" && state.rows.length && (blocked || !relayed)) || checkedHere);
 	if (line.hidden) {
 		return;
 	}
@@ -788,20 +794,23 @@ function renderAccess() {
 	if (extensionInfo()) {
 		text = "Extension connected — any site works, including ones you're logged into.";
 	} else if (used !== undefined) {
-		text = `Bookmarklet set up (used ${usedAgo(used)}) — open an article and tap it to add it here.`;
+		text = relayed && !checkedHere
+			? "To add a page that couldn't be fetched, open it and tap your bookmarklet."
+			: `Bookmarklet set up (used ${usedAgo(used)}) — open an article and tap it to add it here.`;
 	} else {
-		mark = "⚠";
-		kind = state.rows.some((row) => row.status === "blocked") ? "warn" : "tip";
+		mark = relayed ? "" : "⚠";
+		kind = blocked && !relayed ? "warn" : "tip";
 		text = `${
 			relayUse() === "always"
-				? "Public pages are fetched for you. For pages you're logged into, or that still fail, set up"
+				? "To add a page that couldn't be fetched, or one you're logged into, set up"
 				: "Most news sites and blogs block other websites from reading them. To add those, set up"
 		} ${way === "extension" ? "the extension or the bookmarklet" : "the bookmarklet"} (30 seconds).`;
 	}
 	line.className = `access ${kind}`;
 	$("access-mark").textContent = mark;
 	$("access-text").textContent = text;
-	setup.hidden = mark === "✓";
+	setup.hidden = kind === "ok";
+	$("access-mark").hidden = !mark;
 	setup.dataset.way = way;
 }
 $("access-setup").addEventListener("click", () => openSettings(way));
@@ -919,26 +928,94 @@ function renderDeliver() {
 	box.replaceChildren(downloadMenu(item, true), share);
 }
 
-const target = $<HTMLSelectElement>("target");
-const TARGETS = [
-	"en", "fr", "de", "es", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl",
-	"cs", "hu", "ro", "el", "tr", "ru", "uk", "ar", "he", "hi", "bn", "zh",
-	"ja", "ko", "vi", "th", "id",
-];
+/** The book and language already warned about: it's in that language already. */
+let sameLanguageAsked = "";
+/** The language to translate into, chosen from a searchable list. */
+const target = { value: "en" };
 {
+	const button = $("target");
+	const dialog = $<HTMLDialogElement>("languages");
+	const search = $<HTMLInputElement>("language-search");
+	const list = $("language-list");
 	const mine = browserLanguage(navigator.languages ?? [navigator.language]);
-	const codes = TARGETS.includes(mine) ? TARGETS : [mine, ...TARGETS];
-	const options = codes
-		.map((code) => ({ code, name: languageName(code) }))
-		.sort((a, b) => a.name.localeCompare(b.name));
-	for (const { code, name } of options) {
-		target.append(el("option", { value: code, textContent: name }));
-	}
-	target.value = localStorage.getItem("epub-tools:target") ?? mine;
-	target.addEventListener("change", () => {
-		localStorage.setItem("epub-tools:target", target.value);
+	// codes the old menu used
+	const renamed: Record<string, string> = { zh: "zh-CN", nb: "no", nn: "no" };
+	const known = (code: string | null | undefined) => {
+		const now = renamed[code ?? ""] ?? code ?? "";
+		return TARGETS.includes(now) ? now : undefined;
+	};
+	const recent = (): string[] => {
+		try {
+			return (JSON.parse(localStorage.getItem("epub-tools:recent-targets") ?? "[]") as string[]).filter((code) => TARGETS.includes(code));
+		} catch {
+			return [];
+		}
+	};
+	const show = () => {
+		$("target-name").textContent = targetNames(target.value).name;
+	};
+	const pick = (code: string) => {
+		target.value = code;
+		localStorage.setItem("epub-tools:target", code);
+		localStorage.setItem("epub-tools:recent-targets", JSON.stringify([code, ...recent().filter((c) => c !== code)].slice(0, 4)));
+		show();
+		dialog.close();
 		render();
+	};
+	const row = (code: string) => {
+		const { name, own } = targetNames(code);
+		const item = el("button", { type: "button", className: "language" }, el("span", { textContent: name }), el("span", { className: "own", lang: code, dir: "auto", textContent: own }));
+		item.dataset.code = code;
+		item.setAttribute("aria-pressed", String(code === target.value));
+		item.addEventListener("click", () => pick(code));
+		return item;
+	};
+	const all = [...TARGETS].sort((a, b) => targetNames(a).name.localeCompare(targetNames(b).name));
+	const fill = () => {
+		const found = searchTargets(all, search.value);
+		const first = search.value.trim() ? [] : [...new Set([target.value, ...recent(), known(mine) ?? "en"])];
+		list.replaceChildren(
+			...(first.length ? [el("h3", { textContent: "Recent" }), ...first.map(row), el("h3", { textContent: "All languages" })] : []),
+			...found.map(row),
+		);
+		list.scrollTop = 0;
+		$("language-none").hidden = found.length > 0;
+	};
+	button.addEventListener("click", () => {
+		search.value = "";
+		fill();
+		dialog.showModal();
+		// a phone's keyboard would cover the list: there, search is a tap away
+		if (matchMedia("(pointer: fine)").matches) {
+			search.focus();
+		} else {
+			$("languages-title").focus();
+		}
 	});
+	search.addEventListener("input", fill);
+	dialog.addEventListener("click", (event) => {
+		if (event.target === dialog) {
+			dialog.close();
+		}
+	});
+	dialog.addEventListener("keydown", (event) => {
+		const rows = [...list.querySelectorAll<HTMLElement>(".language")];
+		const at = rows.indexOf(document.activeElement as HTMLElement);
+		if (event.key === "Enter" && document.activeElement === search) {
+			event.preventDefault();
+			if (search.value.trim() && rows[0]?.dataset.code) {
+				pick(rows[0].dataset.code);
+			}
+		} else if (event.key === "ArrowDown") {
+			event.preventDefault();
+			rows[Math.min(at + 1, rows.length - 1)]?.focus();
+		} else if (event.key === "ArrowUp") {
+			event.preventDefault();
+			(at > 0 ? rows[at - 1] : search)?.focus();
+		}
+	});
+	target.value = known(localStorage.getItem("epub-tools:target")) ?? known(mine) ?? "en";
+	show();
 }
 
 const provider = $<HTMLSelectElement>("provider");
@@ -1059,6 +1136,15 @@ $("chapters-none").addEventListener("click", () => {
 	render();
 });
 
+/** The chapters to translate when the comments stay as they are; undefined for all. */
+function withoutComments(chapters: BookInfo["chapters"]): number[] | undefined {
+	if ($<HTMLInputElement>("translate-comments").checked) {
+		return undefined;
+	}
+	// dala gives a page's comments (Hacker News, Reddit, Substack, blogs) their own chapter
+	const kept = chapters.filter((chapter) => !/^(?:\S+ )?Comments$/.test(chapter.title.trim())).map((chapter) => chapter.number);
+	return kept.length && kept.length < chapters.length ? kept : undefined;
+}
 function translateOptions(extra: Record<string, unknown> = {}) {
 	const glossary = $<HTMLTextAreaElement>("opt-glossary").value.trim();
 	return {
@@ -1346,10 +1432,17 @@ async function make() {
 			let master = original;
 			const c = choice();
 			if (translating() && !isBilingual(input)) {
+				const { language, chapters } = await call<BookInfo>("bitextual", "describeEpub", [original.slice()]);
+				const same = `${source.title}\n${target.value}`;
+				if (language && language.split("-")[0]?.toLowerCase() === target.value.split("-")[0] && sameLanguageAsked !== same) {
+					// a page can state its language wrongly, so a second press goes ahead
+					sameLanguageAsked = same;
+					throw new Error(`This looks like it's already in ${targetNames(target.value).name}. Choose another language under “Into”, or press Make it again to translate it anyway.`);
+				}
 				master = await call<Uint8Array>(
 					"bitextual",
 					"translate",
-					[original.slice(), translateOptions()],
+					[original.slice(), translateOptions(input.kind === "links" ? { chapters: withoutComments(chapters) } : {})],
 					{ long: 1, signal, onProgress: progress("Translating"), onReport },
 				);
 			} else if (c === "pair" && state.translation && !isBilingual(input)) {
@@ -2458,6 +2551,7 @@ function render() {
 	const c = choice();
 	$("step-do").classList.toggle("ready", Boolean(c));
 	$("machine").hidden = !translating();
+	$("translate-comments-row").hidden = c !== "book-translate" || $<HTMLSelectElement>("opt-comments").value !== "all";
 	$("published").hidden = c !== "pair";
 	$("apart").hidden = c !== "apart";
 	$("deliver").hidden = c !== "deliver";

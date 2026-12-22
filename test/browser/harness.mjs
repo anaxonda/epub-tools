@@ -79,3 +79,11 @@ export async function open(browser, url, size, options = {}) {
 }
 
 export const out = join(root, "test-out");
+
+/** Choose the language to translate into, as a reader would. */
+export async function chooseLanguage(page, name) {
+	await page.click("#target");
+	await page.fill("#language-search", name);
+	await page.press("#language-search", "Enter");
+	await page.locator("#languages").waitFor({ state: "hidden" });
+}

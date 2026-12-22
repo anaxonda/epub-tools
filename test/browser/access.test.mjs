@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
+import { chooseLanguage, browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
 import { ITEM, item } from "./hn.mjs";
 
 const TINY = new URL("../fixtures/tiny.epub", import.meta.url).pathname;
@@ -298,7 +298,7 @@ for (const size of sizes) {
 				await page.locator("#queue li.ok", { hasText: "via relay" }).waitFor({ timeout: 30_000 });
 				const note = page.locator("#relay-note");
 				assert.equal(await note.isVisible(), true, "says so the first time");
-				assert.match(await accessText(page), /Public pages are fetched for you\. For pages you.re logged into/);
+				assert.equal(await page.locator("#access").isVisible(), false, "no bookmarklet advice when links just work");
 				await shot(page, `${size}-x-relay-default`);
 				await page.click("#relay-note-change");
 				assert.equal(await page.locator("#relay-use").inputValue(), "always");
@@ -310,10 +310,107 @@ for (const size of sizes) {
 				await paste(page, [`${BLOCKED}?again`]);
 				const blocked = page.locator("#queue li.warn");
 				await blocked.waitFor({ timeout: 30_000 });
+				assert.match(await accessText(page), /To add a page that couldn.t be fetched, or one you.re logged into, set up/);
+				assert.doesNotMatch(await accessText(page), /⚠/);
 				assert.match(await blocked.textContent(), /The relay couldn't get it: .*Try the relay again · or Open it and tap the bookmarklet\./);
 				assert.equal(await note.isVisible(), false, "only once");
 				await shot(page, `${size}-x-relay-failed`);
 				clean(() => all().filter((p) => !/502/.test(p)), calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("a discussion: its comments are translated, or left as they are", async () => {
+			const { context, page, all } = await fresh(size);
+			let sent = "";
+			await context.route("https://translate.googleapis.com/**", (route) => {
+				const q = new URLSearchParams(route.request().postData() ?? "").get("q") ?? "";
+				sent += q;
+				return route.fulfill({ headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify([[[q]]]) });
+			});
+			try {
+				await paste(page, [`https://news.ycombinator.com/item?id=${ITEM}`]);
+				assert.equal(await page.locator("#translate-comments-row").isVisible(), false);
+				await page.check('input[value="book-translate"]', { force: true });
+				await chooseLanguage(page, "French");
+				assert.equal(await page.locator("#translate-comments").isChecked(), true);
+				await page.click("#options > summary");
+				const box = async (id) => page.locator(id).boundingBox();
+				const [from, to] = [await box("#opt-from"), await box("#opt-to")];
+				assert.ok(Math.abs(from.y - to.y) < 1 && Math.abs(from.width - to.width) < 1 && Math.abs(from.height - to.height) < 1, "the dates line up");
+				await page.locator("#machine").evaluate((e) => e.scrollIntoView());
+				await shot(page, `${size}-z-translate-options`);
+				await page.uncheck("#translate-comments");
+				await page.click("#make");
+				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
+				const without = sent.length;
+				await page.check("#translate-comments");
+				await page.click("#make");
+				await page.waitForFunction(() => document.querySelector("#progress").hidden && document.querySelector("#result-books").children.length > 0, null, { timeout: 90_000 });
+				assert.ok(sent.length > without + 200, `comments sent only when asked for (${without}, ${sent.length})`);
+				assert.deepEqual(all().filter((x) => /pageerror|CSP/.test(x)), []);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("the language list: search by either name, recent ones first, keyboard and remembered", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			try {
+				await context.route("https://english.example.org/**", (route) =>
+					route.fulfill({ headers: { "access-control-allow-origin": "*" }, contentType: "text/html", body: PAGE("An essay") }));
+				await paste(page, ["https://english.example.org/essay"]);
+				await page.check('input[value="book-translate"]', { force: true });
+				assert.equal(await page.locator("#target-name").textContent(), "English");
+				await page.click("#target");
+				await shot(page, `${size}-y-languages`);
+				const names = () => page.locator(".language > span:first-child").allTextContents();
+				assert.ok((await names()).length > 90);
+				await page.fill("#language-search", "francais");
+				assert.deepEqual(await names(), ["French"]);
+				await page.fill("#language-search", "chin");
+				assert.deepEqual(await names(), ["Chinese (Simplified)", "Chinese (Traditional)"]);
+				await page.fill("#language-search", "zzz");
+				assert.equal(await page.locator("#language-none").isVisible(), true);
+				await page.fill("#language-search", "span");
+				await page.keyboard.press("ArrowDown");
+				await page.keyboard.press("Enter");
+				assert.equal(await page.locator("#target-name").textContent(), "Spanish");
+				await page.click("#target");
+				assert.deepEqual((await names()).slice(0, 2), ["Spanish", "English"], "recent first");
+				await page.keyboard.press("Escape");
+				await page.reload();
+				assert.equal(await page.locator("#target-name").textContent(), "Spanish");
+				assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				clean(all, calls);
+			} finally {
+				await context.close();
+			}
+		});
+
+		test("translating into the page's own language: asked first; a second press goes ahead, and a lost connection is retried", async () => {
+			const { context, page, all, calls } = await fresh(size);
+			const cors = { "access-control-allow-origin": "*" };
+			await context.route("https://english.example.org/**", (route) =>
+				route.fulfill({ headers: cors, contentType: "text/html", body: PAGE("An essay").replace("<html>", '<html lang="en">') }));
+			let asked = 0;
+			await context.route("https://translate.googleapis.com/**", (route) => {
+				if (asked++ === 0) return route.abort("connectionreset");
+				const q = new URLSearchParams(route.request().postData() ?? "").get("q") ?? "";
+				return route.fulfill({ headers: cors, contentType: "application/json", body: JSON.stringify([[[q.toUpperCase()]]]) });
+			});
+			try {
+				await paste(page, ["https://english.example.org/essay"]);
+				await page.check('input[value="book-translate"]', { force: true });
+				await chooseLanguage(page, "English");
+				await page.click("#make");
+				await page.locator("#make-error", { hasText: "already in English" }).waitFor({ timeout: 30_000 });
+				assert.equal(asked, 0, "nothing sent to Google yet");
+				await page.click("#make");
+				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
+				assert.ok(asked >= 2, "tried again after the lost connection");
+				assert.deepEqual(all().filter((p) => !/ERR_CONNECTION_RESET|NetworkError|net::|Cross-Origin/i.test(p)), []);
 			} finally {
 				await context.close();
 			}

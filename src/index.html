@@ -76,7 +76,7 @@
 
 	<div id="machine" class="panel" hidden>
 		<div class="row">
-			<label class="field"><span>Into</span><select id="target"></select></label>
+			<div class="field"><span id="target-label">Into</span><button type="button" class="pick" id="target" aria-haspopup="dialog" aria-labelledby="target-label target-name"><span id="target-name"></span></button></div>
 			<label class="field grow"><span>With</span>
 				<select id="provider">
 					<option value="google">Free · Google Translate</option>
@@ -128,6 +128,7 @@
 		<div class="chapter-tools"><button type="button" class="link" id="chapters-all">All</button> · <button type="button" class="link" id="chapters-none">None</button></div>
 		<ul id="chapters"></ul>
 	</details>
+	<label class="check" id="translate-comments-row" hidden><input type="checkbox" id="translate-comments" checked> Also translate the comments</label>
 	<p id="estimate" class="hint" aria-live="polite"></p>
 	<div class="row-actions" id="try-row" hidden><button type="button" class="secondary small" id="try">Try a few paragraphs</button></div>
 
@@ -139,15 +140,15 @@
 		<summary>Options</summary>
 		<div id="opt-links" class="opt-group" hidden>
 			<label class="field"><span>Comments</span><select id="opt-comments"><option value="all">All</option><option value="none">None</option><option value="only">Only the comments</option></select></label>
-			<label class="check"><input type="checkbox" id="opt-hn"> Add the Hacker News discussion when there is one</label>
+			<label class="check"><input type="checkbox" id="opt-hn"> For an article, find its Hacker News discussion and add that too</label>
 			<label class="check"><input type="checkbox" id="opt-archive" checked> Use Archive.org when a page is gone</label>
 			<label class="check"><input type="checkbox" id="opt-summary"> Add a short summary at the start (language model)</label>
-			<div class="row">
-				<label class="field"><span>Posts from (feeds, blogs)</span><input type="date" id="opt-from"></label>
-				<label class="field"><span>Until</span><input type="date" id="opt-to"></label>
+			<div class="row dates">
+				<label class="field"><span>Feeds and blogs: from</span><input type="date" id="opt-from"></label>
+				<label class="field"><span>until</span><input type="date" id="opt-to"></label>
 			</div>
 			<div class="row inline-row">
-				<label class="check"><input type="checkbox" id="opt-forum-on"> A forum thread: get up to</label>
+				<label class="check"><input type="checkbox" id="opt-forum-on"> Forum thread: up to</label>
 				<input type="number" id="opt-forum" min="1" max="200" value="10" inputmode="numeric" aria-label="Forum pages" class="tiny"> <span>pages</span>
 			</div>
 			<label class="field"><span>Make</span><select id="opt-split"><option value="one">One book</option><option value="each">One book per page</option></select></label>
@@ -229,7 +230,7 @@
 	<label class="check small"><input type="checkbox" id="remember-settings"> Remember keys I add on this device</label>
 
 	<h3>Save pages from any site</h3>
-	<p class="hint">Most news sites and blogs block other websites from reading them. To add those, use dala's browser extension or its bookmarklet. Either takes about 30 seconds to set up.</p>
+	<p class="hint">Optional. Most links work without this. For pages you're logged into, or that can't be fetched, use dala's browser extension or its bookmarklet. Either takes about 30 seconds to set up.</p>
 	<div class="ways" id="ways">
 	<div class="way" id="way-extension">
 		<h4>Browser extension <span class="tag" id="extension-tag"></span></h4>
@@ -280,6 +281,13 @@
 	<h3>About</h3>
 	<ul class="about" id="about"></ul>
 	<p class="hint">Source: <a href="https://github.com/anaxonda/epub-tools">epub-tools</a> · <a href="https://github.com/anaxonda/dala">dala</a> · <a href="https://github.com/anaxonda/bitextual-epub">bitextual</a></p>
+</dialog>
+
+<dialog id="languages" aria-labelledby="languages-title">
+	<div class="dialog-head"><h2 id="languages-title" tabindex="-1">Translate into</h2><form method="dialog"><button class="icon-button" aria-label="Close">✕</button></form></div>
+	<input type="text" id="language-search" placeholder="Search languages" aria-label="Search languages" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+	<div id="language-list" class="languages"></div>
+	<p id="language-none" class="hint" role="status" hidden>No language by that name.</p>
 </dialog>
 
 <dialog id="send-help" aria-labelledby="send-help-title">

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
+import { chooseLanguage, browserName, launch, open, out, sizes, startServer } from "./harness.mjs";
 import { ARTICLE, ITEM, item } from "./hn.mjs";
 import { textOf, unzip } from "./zip.mjs";
 
@@ -157,7 +157,7 @@ for (const size of sizes) {
 				assert.match(await page.locator("#card-meta").textContent(), /French/);
 				await pick(page, "translate");
 				await page.selectOption("#provider", "openrouter");
-				await page.selectOption("#target", "en");
+				await chooseLanguage(page, "English");
 				await page.fill("#key", "sk-or-test-not-a-real-key");
 				await page.locator("#key").dispatchEvent("change");
 				await page.waitForSelector("#key-ready:not([hidden])");

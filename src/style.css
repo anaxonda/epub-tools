@@ -348,3 +348,22 @@ dialog li { margin: 4px 0; }
 	#drag-hint, .drag { display: none; }
 }
 h2[tabindex="-1"]:focus { outline: none; }
+
+/* choosing a language */
+.pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 190px; text-align: left; background: var(--button); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 12px; cursor: pointer; }
+.pick::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 2px 0; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#languages[open] { display: flex; flex-direction: column; width: min(420px, calc(100vw - 24px)); height: min(620px, calc(100dvh - 32px)); max-height: none; overflow: hidden; padding-bottom: 8px; }
+#languages-title:focus { outline: none; }
+#language-search { flex: none; margin-top: 6px; }
+.languages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 8px -12px 0; padding: 0 0 8px; }
+.languages h3 { margin: 12px 12px 4px; font-size: 13px; color: var(--muted); }
+.language { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; background: none; border: 0; border-radius: 9px; text-align: left; cursor: pointer; }
+.language .own { margin-left: auto; color: var(--muted); font-size: 14px; }
+.language:hover, .language:focus-visible { background: var(--button); }
+.language[aria-pressed=true] { color: var(--accent); font-weight: 600; }
+.language[aria-pressed=true]::before { content: "✓"; }
+
+/* the two dates: equal columns, fields level even when a label wraps */
+.dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; max-width: 340px; }
+.dates input { height: 40px; -webkit-appearance: none; appearance: none; }
+#translate-comments-row { margin-top: 12px; }
