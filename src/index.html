@@ -9,6 +9,9 @@
 <meta name="description" content="Turn books and web pages into EPUBs to read, translate and send to your e-reader. Everything happens in your browser.">
 <title>epub-tools: read, translate and send books and web pages</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="epub-tools">
 <meta name="theme-color" content="#131518">
 <link rel="stylesheet" href="style.css">
 <script type="module" src="main.js"></script>
@@ -242,6 +245,19 @@
 	<label class="switch"><input type="checkbox" id="save-books" checked> <span>Save my books in this browser</span></label>
 	<p class="hint" id="save-note">On: your books stay here, on this device only, until you delete them.</p>
 
+	<div id="install">
+		<h3>Install as an app</h3>
+		<p class="hint">Opens from your Home Screen or app list, and works offline: read your books and convert files. Fetching links, translating and looking up words need a connection.</p>
+		<p id="install-done" hidden>✓ You're using the installed app.</p>
+		<p><button type="button" class="secondary small" id="install-button" hidden>Install epub-tools</button></p>
+		<ol id="install-ios" hidden>
+			<li>Open this page in Safari.</li>
+			<li>Tap Share, then Add to Home Screen, and leave Open as Web App on if it's shown.</li>
+			<li>Open epub-tools from the Home Screen once while you're online.</li>
+		</ol>
+		<p id="install-other" class="hint" hidden>In Chrome or Edge, open the browser's menu and choose Install or Add to Home screen.</p>
+		<p id="install-apple-note" class="hint" hidden>On iPhone and iPad the app has its own My books, separate from Safari's. To move books over, use “Save all books to a file” in Safari, then choose that file in the app.</p>
+	</div>
 	<h3>API keys</h3>
 	<p class="hint">Only needed for a language model. A key goes only to its provider, straight from this page. Keys are kept for this visit only, unless you tick “Remember”.</p>
 	<ul class="keys" id="keys"></ul>

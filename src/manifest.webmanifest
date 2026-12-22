@@ -1,0 +1,36 @@
+{
+	"id": "./",
+	"name": "epub-tools",
+	"short_name": "epub-tools",
+	"description": "Read, translate and convert books and web pages. Your books stay on this device.",
+	"start_url": "./",
+	"scope": "./",
+	"display": "standalone",
+	"background_color": "#131518",
+	"theme_color": "#131518",
+	"icons": [
+		{
+			"src": "icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any"
+		},
+		{
+			"src": "icon-maskable.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		},
+		{
+			"src": "favicon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml"
+		}
+	]
+}

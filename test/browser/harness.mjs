@@ -51,6 +51,8 @@ export async function open(browser, url, size, options = {}) {
 		hasTouch: s.touch,
 		isMobile: s.touch && browserName !== "firefox",
 		acceptDownloads: true,
+		// its requests would pass by the tests' stand-ins for other sites (app.test.mjs allows it)
+		serviceWorkers: "block",
 		colorScheme: "dark",
 		...extra,
 	});

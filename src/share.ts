@@ -20,6 +20,27 @@ export function saveFile(blob: Blob, name: string) {
 	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** The share sheet for one file; a plain download where it can't take the file. */
+export async function shareSheet(blob: Blob, name: string): Promise<"done" | "retry"> {
+	const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+	let can = false;
+	try {
+		can = navigator.canShare?.({ files: [file] }) === true;
+	} catch {}
+	if (can) {
+		try {
+			await navigator.share({ files: [file] });
+			return "done";
+		} catch (error) {
+			const why = (error as Error | undefined)?.name;
+			if (why === "AbortError") return "done";
+			if (why === "NotAllowedError") return "retry";
+		}
+	}
+	saveFile(blob, name);
+	return "done";
+}
+
 /** Shares the file, or downloads it and shows the how-to. */
 export async function shareFile(
 	prepared: Prepared,

@@ -78,6 +78,7 @@ const CSP = [
 	// this computer, and any https page (dala reads the pages you paste)
 	"connect-src 'self' https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
 	"worker-src 'self'",
+	"manifest-src 'self'",
 	"frame-src 'self' blob: https://challenges.cloudflare.com",
 	// dala gives the pages it parses here their own <base>, so relative links and
 	// pictures resolve to the article's site; the policy covers those documents too
@@ -110,10 +111,37 @@ await Promise.all([
 const html = await readFile(join(root, "src/index.html"), "utf8");
 await writeFile(join(dist, "index.html"), html.replace("__CSP__", CSP));
 await cp(join(root, "src/style.css"), join(dist, "style.css"));
-for (const file of ["favicon.svg", "print.html", "print.js"]) {
+const statics = ["favicon.svg", "print.html", "print.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"];
+for (const file of statics) {
 	await cp(join(root, "src", file), join(dist, file));
 }
 await cp(join(root, "vendor"), join(dist, "vendor"), { recursive: true });
+// The service worker: everything but the word lists (large; kept once used),
+// as one version named by the files' contents.
+const precache = [
+	"index.html",
+	"main.js",
+	"worker.js",
+	"style.css",
+	...statics,
+	"vendor/versions.json",
+	"vendor/bitextual/bitextual.js",
+	"vendor/bitextual/hunalign.wasm",
+	"vendor/dala/dala.js",
+	"vendor/dala/capture.js",
+	"vendor/dala/pdf.min.mjs",
+	"vendor/dala/pdf.worker.min.mjs",
+];
+const contents = createHash("sha256");
+for (const file of precache) {
+	contents.update(await readFile(join(dist, file)));
+}
+await writeFile(
+	join(dist, "sw.js"),
+	(await readFile(join(root, "src/sw.js"), "utf8"))
+		.replace("__VERSION__", contents.digest("hex").slice(0, 16))
+		.replace("__FILES__", JSON.stringify(["./", ...precache])),
+);
 // GitHub Pages: serve files as they are
 await writeFile(join(dist, ".nojekyll"), "");
 console.log(`built ${dist} (${version}); reader hashes: ${reader.scripts.length} script, ${reader.styles.length} style`);

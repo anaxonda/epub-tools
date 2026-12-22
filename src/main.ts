@@ -16,6 +16,7 @@ import {
 	startCheck,
 	viaOf,
 } from "./access.ts";
+import { homeScreenApp, initInstall, keepOffline } from "./install.ts";
 import { captureHere, extensionState, inExtension, keepDownloads, moveKeptBooks, onSentPages, packagedReader } from "./extension-page.ts";
 import {
 	connectOpenRouter,
@@ -28,7 +29,7 @@ import {
 	setKey,
 } from "./keys.ts";
 import { putPending, takePending } from "./pending.ts";
-import { type Prepared, saveFile, shareButton } from "./share.ts";
+import { type Prepared, saveFile, shareButton, shareSheet } from "./share.ts";
 import { call, onPage, ToolFailure } from "./tools.ts";
 import type {
 	BookEntry,
@@ -1772,6 +1773,16 @@ async function prepare(book: Book, format: Format, making: Making = {}): Promise
 	}
 }
 
+/** A file for the user to keep: a download, or in an iPhone Home Screen app the share sheet (Save to Files). */
+async function save(blob: Blob, name: string) {
+	if (homeScreenApp() && (await shareSheet(blob, name)) === "retry") {
+		// making it took too long for the first tap to count
+		toast(`${name} is ready`, { label: "Save", run: () => void shareSheet(blob, name), ms: 60_000 });
+	} else if (!homeScreenApp()) {
+		saveFile(blob, name);
+	}
+}
+
 /** One download, from a menu here or the reader's own Download ▾. */
 async function downloadAs(item: Item, format: Format, making: Making = {}) {
 	try {
@@ -1784,7 +1795,7 @@ async function downloadAs(item: Item, format: Format, making: Making = {}) {
 			toast("Making the file…");
 		}
 		const prepared = await prepare(book, format, making);
-		saveFile(prepared.blob, prepared.name);
+		await save(prepared.blob, prepared.name);
 	} catch (error) {
 		toast(message(error));
 	}
@@ -2070,7 +2081,7 @@ async function exportWordsFile(id: string, title: string, format: "csv" | "apkg"
 		}
 		const made = await bt.exportWords(words, { format, deck: `${title} · words` });
 		const type = format === "csv" ? "text/csv" : "application/octet-stream";
-		saveFile(new Blob([made as BlobPart], { type }), `${fileBase(title)} words.${format}`);
+		await save(new Blob([made as BlobPart], { type }), `${fileBase(title)} words.${format}`);
 	} catch (error) {
 		toast(message(error));
 	}
@@ -2086,7 +2097,7 @@ async function exportHighlightsFile(id: string, title: string, format: "markdown
 		}
 		const made = String(await bt.exportHighlights(highlights, { format, title }));
 		const type = format === "csv" ? "text/csv" : "text/markdown";
-		saveFile(new Blob([made], { type }), `${fileBase(title)} highlights.${format === "csv" ? "csv" : "md"}`);
+		await save(new Blob([made], { type }), `${fileBase(title)} highlights.${format === "csv" ? "csv" : "md"}`);
 	} catch (error) {
 		toast(message(error));
 	}
@@ -2402,7 +2413,7 @@ $("risk-export").addEventListener("click", () => $("export").click());
 $("export").addEventListener("click", async () => {
 	try {
 		const zip = await call<Uint8Array>("books", "exportAll", [state.save]);
-		saveFile(new Blob([zip as BlobPart], { type: "application/zip" }), `My books ${new Date().toISOString().slice(0, 10)}.zip`);
+		await save(new Blob([zip as BlobPart], { type: "application/zip" }), `My books ${new Date().toISOString().slice(0, 10)}.zip`);
 	} catch (error) {
 		toast(message(error));
 	}
@@ -2696,8 +2707,8 @@ function render() {
 		$("key-entry").hidden = Boolean(status);
 		$("key-status").textContent = status;
 		// the sign-in can only return to a website
-		$("connect").hidden = p !== "openrouter" || inExtension;
-		$("key-or").hidden = p !== "openrouter";
+		$("connect").hidden = p !== "openrouter" || inExtension || homeScreenApp();
+		$("key-or").hidden = p !== "openrouter" || homeScreenApp();
 		remember.closest("label")!.hidden = Boolean(status);
 	}
 	$("try-row").hidden = c !== "translate";
@@ -2807,6 +2818,18 @@ async function start() {
 		toast(connected === "connected" ? "OpenRouter connected" : "OpenRouter didn't finish connecting. Try again, or paste a key.");
 	}
 }
+initInstall();
+keepOffline((reload) =>
+	toast("A new version is ready", {
+		label: "Reload",
+		run: () => {
+			if (!state.running || window.confirm("A book is being made. Reload anyway?")) {
+				reload();
+			}
+		},
+		ms: 30_000,
+	}),
+);
 void start();
 
 // Settings → Blocked links: whether to use dala's relay
