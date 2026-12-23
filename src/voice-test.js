@@ -15,7 +15,7 @@ const PASSAGE = [
 	["fr", "C’est, je crois, pour cette raison qu’on le nommait Candide."],
 	["en", "Which was the reason, I apprehend, of his being called Candide."],
 ];
-const result = { voices: "", listen: {}, passage: "not tried", pause: "not tried", locked: "not tried" };
+const result = { voices: "", listen: {}, passage: "not tried", pause: "not tried", locked: "not tried", long: "not tried", clips: "not tried", buttons: "not used" };
 const languageOf = (voice) => voice.lang.replace("_", "-").toLowerCase().split("-")[0];
 
 function report() {
@@ -26,7 +26,11 @@ function report() {
 		`Listen: ${listened}`,
 		`Bilingual passage: ${result.passage}`,
 		`Pause and play: ${result.pause}`,
-		`Screen locked: ${result.locked}`,
+		`Screen locked, own voices: ${result.locked}`,
+		`Screen locked, one long file: ${result.long}`,
+		`Screen locked, short clips: ${result.clips}`,
+		`Lock-screen buttons: ${result.buttons}`,
+		`Opened from the home screen: ${matchMedia("(display-mode: standalone)").matches || navigator.standalone === true ? "yes" : "no"}`,
 		`Sound: ${$("ears").value}`,
 	].join("\n");
 }
@@ -98,7 +102,7 @@ let run = 0;
 let paused = false;
 function stop() {
 	run++;
-	synth.cancel();
+	synth?.cancel();
 	$("play").textContent = "Play";
 	$("lock").textContent = "Start counting";
 }
@@ -172,6 +176,81 @@ $("lock").addEventListener("click", async () => {
 	$("lock").textContent = "Start counting";
 });
 
+// ordinary audio, one long file or short clips in a row, while the page is away
+const player = new Audio();
+player.preload = "auto";
+let kind = ""; // "long" | "clips" while one plays
+let clip = 0;
+let left; // where things stood when the page was left
+const seconds = (n) => `${Math.round(n)} s`;
+const LABEL = { long: "Start one long file", clips: "Start short clips in a row" };
+function tell(which, text) {
+	result[which] = text;
+	$(`${which}-result`).textContent = `${which === "long" ? "Long file" : "Short clips"}: ${text}.`;
+	report();
+}
+function silence() {
+	kind = "";
+	left = undefined;
+	player.pause();
+	for (const id of ["long", "clips"]) $(id).textContent = LABEL[id];
+}
+function begin(which) {
+	const again = kind === which;
+	stop();
+	silence();
+	if (again) return;
+	kind = which;
+	clip = 0;
+	$(which).textContent = "Stop";
+	tell(which, "playing, the screen hasn't been locked yet");
+	player.src = which === "long" ? "voice-test-long.mp3" : "voice-test-a.mp3";
+	if ("mediaSession" in navigator) {
+		navigator.mediaSession.metadata = new MediaMetadata({ title: which === "long" ? "One long file" : "Short clips", artist: "Voice test" });
+	}
+	player.play().catch((e) => {
+		tell(which, `didn't start: ${e.name}`);
+		silence();
+	});
+}
+for (const which of ["long", "clips"]) $(which).addEventListener("click", () => begin(which));
+player.addEventListener("ended", () => {
+	if (kind !== "clips" || clip >= 59) {
+		if (kind && !left) tell(kind, result[kind].startsWith("playing") ? "played to the end, but the screen was never locked" : result[kind]);
+		if (!left) silence();
+		return;
+	}
+	clip++;
+	player.src = clip % 2 ? "voice-test-b.mp3" : "voice-test-a.mp3";
+	player.play().catch((e) => { if (left) left.stopped = e.name; });
+});
+document.addEventListener("visibilitychange", () => {
+	if (!kind) return;
+	if (document.hidden) {
+		left = { when: Date.now(), at: player.currentTime, clip };
+		return;
+	}
+	if (!left) return;
+	const away = (Date.now() - left.when) / 1000;
+	const was = left;
+	left = undefined;
+	if (away < 5) return;
+	const still = player.paused ? "had stopped" : "still playing";
+	tell(kind, kind === "long"
+		? `away ${seconds(away)}, played ${seconds(player.currentTime - was.at)} of that, ${still}`
+		: `away ${seconds(away)}, ${clip - was.clip} more clips, ${still}${was.stopped ? ` (${was.stopped})` : ""}`);
+});
+if ("mediaSession" in navigator) {
+	const used = new Set();
+	for (const [name, act] of [["pause", () => player.pause()], ["play", () => player.play()]]) {
+		navigator.mediaSession.setActionHandler(name, () => {
+			used.add(name);
+			result.buttons = `${[...used].join(" and ")} worked`;
+			void act();
+			report();
+		});
+	}
+}
 $("ears").addEventListener("change", report);
 $("copy").addEventListener("click", async () => {
 	try {
@@ -183,6 +262,8 @@ $("copy").addEventListener("click", async () => {
 	}
 });
 addEventListener("pagehide", () => synth?.cancel());
+// the other tests and these don't talk over each other
+for (const b of document.querySelectorAll("[data-say], #play, #lock")) b.addEventListener("click", silence, true);
 
 if (!synth) {
 	result.voices = "this browser has no read-aloud at all";

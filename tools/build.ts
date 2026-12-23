@@ -112,7 +112,7 @@ const html = await readFile(join(root, "src/index.html"), "utf8");
 await writeFile(join(dist, "index.html"), html.replace("__CSP__", CSP));
 await cp(join(root, "src/style.css"), join(dist, "style.css"));
 /** Pages of their own, not part of the app: not kept offline. */
-const extras = ["voice-test.html", "voice-test.js", "voice-test.css"];
+const extras = ["voice-test.html", "voice-test.js", "voice-test.css", "voice-test-long.mp3", "voice-test-a.mp3", "voice-test-b.mp3"];
 const statics = ["favicon.svg", "theme.js", "print.html", "print.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"];
 for (const file of [...statics, ...extras]) {
 	await cp(join(root, "src", file), join(dist, file));

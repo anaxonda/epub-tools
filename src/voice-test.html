@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Voice test · epub-tools</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <script src="theme.js"></script>
@@ -32,13 +32,21 @@
 		<div class="field"><button type="button" class="primary" id="play">Play</button><label for="rate">Speed</label><select id="rate"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option></select></div>
 	</section>
 
-	<section class="step"><h2>3. With the screen locked</h2>
+	<section class="step"><h2>3. Its own voices, with the screen locked</h2>
 		<p class="hint">Press Start, lock the screen for about 20 seconds, then come back. It counts aloud, so you'll hear if it stops.</p>
 		<button type="button" class="secondary" id="lock">Start counting</button>
 		<p id="lock-result" aria-live="polite"></p>
 	</section>
 
-	<section class="step"><h2>4. The result</h2>
+	<section class="step"><h2>4. Audio files, with the screen locked</h2>
+		<p class="hint">A chapter could also be made into audio first, then played like music. These are plain recorded files: free, and the voice is robotic on purpose. For each one: press Start, lock the screen for about a minute, then come back.</p>
+		<div class="field"><button type="button" class="secondary" id="long">Start one long file</button><button type="button" class="secondary" id="clips">Start short clips in a row</button></div>
+		<p id="long-result" aria-live="polite"></p>
+		<p id="clips-result" aria-live="polite"></p>
+		<p class="hint">While the long file plays, also try pause and play on the lock screen.</p>
+	</section>
+
+	<section class="step"><h2>5. The result</h2>
 		<label for="ears">How did the voices sound?</label>
 		<select id="ears"><option value="not said">Choose…</option><option>Natural</option><option>Fine for a book</option><option>Robotic</option><option>I heard nothing</option></select>
 		<pre id="report" tabindex="0"></pre>
