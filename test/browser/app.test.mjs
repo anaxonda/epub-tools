@@ -36,6 +36,32 @@ describe(`${browserName} · as an app`, () => {
 		await page.locator("#step-do").waitFor();
 	};
 
+	test("on a phone, Settings and the Kindle how-to fill the screen and only they scroll", async () => {
+		const { context, page } = await open(browser, url, "phone");
+		try {
+			const { width, height } = page.viewportSize();
+			const fills = async (id) => {
+				const look = await page.evaluate((id) => {
+					const dialog = document.getElementById(id);
+					const r = dialog.getBoundingClientRect();
+					dialog.scrollTop = dialog.scrollHeight;
+					dialog.scrollLeft = 50;
+					scrollBy(0, 300);
+					const x = dialog.querySelector(".dialog-head button").getBoundingClientRect();
+					return { box: [r.x, r.y, r.width, r.height], left: dialog.scrollLeft, wide: dialog.scrollWidth > dialog.clientWidth, close: x.top >= 0 && x.bottom <= 80, still: getComputedStyle(document.documentElement).overflowY, small: [...dialog.querySelectorAll("select, input:not([type=checkbox], [type=radio])")].filter((e) => e.getClientRects().length && Number.parseFloat(getComputedStyle(e).fontSize) < 16 && matchMedia("(pointer: coarse)").matches).length };
+				}, id);
+				assert.deepEqual(look, { box: [0, 0, width, height], left: 0, wide: false, close: true, still: "hidden", small: 0 }, id);
+			};
+			await page.click("#open-settings");
+			await fills("settings");
+			await page.keyboard.press("Escape");
+			await page.evaluate(() => document.getElementById("send-help").showModal());
+			await fills("send-help");
+		} finally {
+			await context.close();
+		}
+	});
+
 	test("the manifest and icons are complete", { skip: browserName !== "chromium" }, async () => {
 		const { context, page, problems } = await open(browser, url, "phone", { serviceWorkers: "allow" });
 		await ready(page);

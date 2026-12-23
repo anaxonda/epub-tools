@@ -255,6 +255,16 @@ for (const size of sizes) {
 				const [deck] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), frame.evaluate(() => parent.postMessage({ type: "export-words", format: "apkg" }, "*"))]);
 				assert.match(deck.suggestedFilename(), /words\.apkg$/);
 				assert.ok(unzip(await readFile(await deck.path())).size > 0, "an .apkg is a zip");
+				// the same chapters as a PDF, from the reader's own list (no print dialog: Firefox stops the page for it)
+				const script = await readFile(join(root, "src/print.js"), "utf8");
+				await page.route("**/print.js", (route) => route.fulfill({ contentType: "text/javascript", body: script.replace("\t\tprint();\n", "") }));
+				await frame.evaluate(() => document.querySelector("#bt-dl-menu [data-chapters]").click());
+				await frame.selectOption("#bt-chap select", { label: "PDF, side by side" });
+				await frame.evaluate(() => document.querySelector("#bt-chap [data-go]").click());
+				const printed = page.frameLocator("iframe.print-frame");
+				await printed.locator("table.pair").first().waitFor({ state: "attached", timeout: 60_000 });
+				assert.equal(await printed.locator("section.print-chapter").count(), 1, "one chapter ticked, one printed");
+				await page.evaluate(() => document.querySelector("iframe.print-frame")?.remove());
 				await page.frameLocator("#reader-frame").locator("#bt-back").click();
 				await page.waitForSelector("#reader", { state: "hidden" });
 				clean(problems, calls);

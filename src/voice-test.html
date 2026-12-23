@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Voice test · epub-tools</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="voice-test.css">
+<script src="voice-test.js" defer></script>
+</head>
+<body>
+<header class="top"><a class="brand" href="./">epub<span>·</span>tools</a></header>
+<main class="voice">
+	<h1>Voice test</h1>
+	<p class="hint">Checks how well this device can read a book aloud with its own voices. It's free, and this page sends nothing anywhere. A voice marked “online”, or a speech app that uses an online service, sends that service the sentence it reads.</p>
+
+	<section class="step"><h2>1. The voices here</h2>
+		<p id="found" aria-live="polite">Looking…</p>
+		<div class="field"><label for="voice-en">English</label><select id="voice-en"></select><button type="button" class="secondary" data-say="en">Listen</button></div>
+		<div class="field"><label for="voice-fr">French</label><select id="voice-fr"></select><button type="button" class="secondary" data-say="fr">Listen</button></div>
+		<div class="field"><label for="voice-es">Spanish</label><select id="voice-es"></select><button type="button" class="secondary" data-say="es">Listen</button></div>
+	</section>
+
+	<section class="step"><h2>2. Reading a bilingual passage</h2>
+		<p class="hint">Each French sentence, then its English. The sentence being read is highlighted. Try Pause, then Play.</p>
+		<div id="passage"></div>
+		<div class="field"><button type="button" class="primary" id="play">Play</button><label for="rate">Speed</label><select id="rate"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option></select></div>
+	</section>
+
+	<section class="step"><h2>3. With the screen locked</h2>
+		<p class="hint">Press Start, lock the screen for about 20 seconds, then come back. It counts aloud, so you'll hear if it stops.</p>
+		<button type="button" class="secondary" id="lock">Start counting</button>
+		<p id="lock-result" aria-live="polite"></p>
+	</section>
+
+	<section class="step"><h2>4. The result</h2>
+		<label for="ears">How did the voices sound?</label>
+		<select id="ears"><option value="not said">Choose…</option><option>Natural</option><option>Fine for a book</option><option>Robotic</option><option>I heard nothing</option></select>
+		<pre id="report" tabindex="0"></pre>
+		<button type="button" class="secondary" id="copy">Copy the result</button> <span id="copied" role="status"></span>
+	</section>
+</main>
+</body>
+</html>

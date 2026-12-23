@@ -743,7 +743,7 @@ for (const size of sizes) {
 			await page.setInputFiles("#file", { name, mimeType: "application/epub+zip", buffer: await readFile(TINY) });
 			await page.waitForSelector("#book-card:not([hidden])");
 			await page.check('input[name="do"][value="deliver"]', { force: true });
-			await page.waitForSelector("#card-saved:not([hidden])", { timeout: 60_000 });
+			await page.waitForSelector(`#card-saved:has-text("My books")`, { timeout: 60_000 });
 		}
 		for (const estimate of [true, false]) {
 			test(`the books' size: on each card and in all, after adding and deleting${estimate ? "" : " (no storage estimate, not persisted)"}`, async () => {

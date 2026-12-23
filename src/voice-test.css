@@ -1,0 +1,10 @@
+.voice h1 { font-size: 26px; }
+.voice .step { margin-top: 18px; }
+.voice .field { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0; }
+.voice .field label { flex: none; width: 4.2em; margin: 0; }
+.voice .field select { flex: 1 1 0; min-width: 0; width: auto; margin: 0; }
+.voice #rate { flex: none; min-width: 90px; }
+.voice #passage p { margin: 6px 0; padding: 4px 8px; border-radius: 8px; }
+.voice #passage p.now { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.voice #passage [lang="en"] { font-style: italic; color: var(--muted); }
+.voice pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }

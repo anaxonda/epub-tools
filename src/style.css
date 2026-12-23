@@ -173,7 +173,7 @@ textarea { resize: vertical; display: block; }
 .choice span { display: flex; flex-direction: column; gap: 2px; height: 100%; position: relative; padding: 11px 13px 11px 40px; border: 1px solid var(--edge); border-radius: 11px; background: var(--button); transition: border-color .15s; }
 .choice span::before { box-sizing: border-box; content: ""; position: absolute; left: 13px; top: 14px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--edge); background: var(--field); }
 .choice input:checked + span::before { border: 5px solid var(--accent); }
-.choice small { color: var(--muted); font-size: 13px; }
+.choice small { color: color-mix(in srgb, var(--text) 78%, transparent); font-size: 13px; }
 .choice:hover span { border-color: var(--accent); }
 .choice input:checked + span { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -297,6 +297,9 @@ input.tiny { width: 72px; }
 
 /* dialogs */
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; padding: 18px 22px 22px; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; }
+dialog { overscroll-behavior: contain; }
+/* the page behind an open dialog stays still */
+html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
 dialog::backdrop { background: rgb(0 0 0 / .55); }
 .dialog-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .dialog-head form { margin: 0; }
@@ -354,7 +357,14 @@ ul.hint b { color: var(--text); font-weight: 600; }
 	.book { grid-template-columns: 48px 1fr; gap: 12px; }
 	.cover { width: 48px; height: 68px; }
 }
+/* on a phone, Settings and the how-to take the whole screen; only their contents scroll */
+@media (max-width: 560px) {
+	#settings[open], #send-help[open] { position: fixed; inset: 0; box-sizing: border-box; width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); overflow-x: hidden; overflow-y: auto; touch-action: pan-y; overflow-wrap: anywhere; }
+	#settings .dialog-head, #send-help .dialog-head { position: sticky; top: 0; z-index: 2; margin: 0 -16px 4px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+}
 @media (pointer: coarse) {
+	/* iPhones zoom the page in on a field with smaller text, and it then slides about */
+	input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; }
 	#drag-hint, .drag { display: none; }
 }
 h2[tabindex="-1"]:focus { outline: none; }

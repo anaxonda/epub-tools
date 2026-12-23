@@ -231,7 +231,7 @@ for (const size of sizes) {
 				await pick(page, "deliver");
 				await page.waitForSelector("#book-list li.book");
 				assert.match(await page.locator("#book-list").textContent(), /A tiny book/);
-				await page.waitForSelector("#card-saved:not([hidden])");
+				await page.waitForSelector(`#card-saved:has-text("My books")`);
 				// choosing again doesn't save it twice
 				await pick(page, "translate");
 				await page.waitForTimeout(400);

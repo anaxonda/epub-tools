@@ -29,7 +29,7 @@ import {
 	setKey,
 } from "./keys.ts";
 import { putPending, takePending } from "./pending.ts";
-import { type Prepared, saveFile, shareButton, shareSheet } from "./share.ts";
+import { type Prepared, saveFile, sendHelp, shareButton, shareSheet } from "./share.ts";
 import { initSharedLinks } from "./shared-links.ts";
 import { call, onPage, ToolFailure } from "./tools.ts";
 import type {
@@ -1911,7 +1911,12 @@ function bookActions(item: Item, primary: boolean): HTMLElement[] {
 		async () => prepare(await item.load(), defaultFormat(item.meta)),
 		(error) => toast(message(error)),
 	);
-	return [read, downloadMenu(item), share];
+	if (!primary) {
+		return [read, downloadMenu(item), share];
+	}
+	const how = el("button", { type: "button", className: "link", textContent: "How to send to Kindle or Kobo" });
+	how.addEventListener("click", () => sendHelp());
+	return [read, downloadMenu(item), share, how];
 }
 
 /** A book's chapters (described once, from its bytes). */
@@ -2663,8 +2668,9 @@ function render() {
 		$("card-title").textContent = title;
 		$("card-cover").textContent = title.trim().charAt(0).toUpperCase();
 		$("card-meta").textContent = [bookMetaLine(metaOf(info)), formatSize(file.bytes.length)].filter(Boolean).join(" · ");
-		$("card-saved").hidden = !file.into;
-		$("card-saved").textContent = file.saved ? (state.save ? "✓ Saved to My books" : "✓ In My books (this tab)") : "In My books";
+		// its line is there from the start: appearing later, it would move the buttons below under a finger
+		$("card-saved").hidden = false;
+		$("card-saved").textContent = !file.into ? "\u00a0" : file.saved ? (state.save ? "✓ Saved to My books" : "✓ In My books (this tab)") : "In My books";
 	}
 	renderQueue();
 	renderAccess();
