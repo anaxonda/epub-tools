@@ -232,6 +232,8 @@ for (const size of sizes) {
 				const menu = await frame.locator("#bt-dl-menu button[data-format]").evaluateAll((b) => b.map((x) => x.dataset.format));
 				assert.deepEqual(menu, ["footnote", "inline", "plain", "translation", "pdf", "pdf-side", "pdf-translation", "reader-html"]);
 				assert.equal(await frame.locator("#bt-dl-menu [data-chapters]").count(), 1, "Only some chapters…");
+				assert.equal(await frame.locator("#bt-dl-menu [data-audiobook]").count(), 1, "Audiobook (MP3)…");
+				assert.equal(await frame.locator("#bt-listen").count(), 1, "Read aloud");
 				// what the reader posts for "Only some chapters…" → chapter 2
 				const [file] = await Promise.all([
 					page.waitForEvent("download", { timeout: 60_000 }),
