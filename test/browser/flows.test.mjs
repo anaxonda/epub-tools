@@ -199,6 +199,8 @@ for (const size of sizes) {
 				await pick(page, "pair");
 				await chooseFile(page, "#translation", ENGLISH);
 				await page.waitForFunction(() => /English/.test(document.querySelector("#translation-label")?.textContent ?? ""));
+				assert.equal(await page.isChecked("#keep-unmatched"), false);
+				await page.check("#keep-unmatched");
 				await shot(page, `${size}-c-published`);
 				await make(page);
 				await shot(page, `${size}-c-result`);
@@ -207,6 +209,10 @@ for (const size of sizes) {
 				await frame.locator(".pair").first().waitFor({ timeout: 60_000 });
 				const pairs = await frame.locator(".pair").count();
 				assert.ok(pairs > 1000, `only ${pairs} pairs`);
+				// the English edition's introduction, which the French one lacks
+				await frame.locator("a.fnref", { hasText: "✻" }).first().click();
+				assert.match(await frame.locator("#fnpop").textContent(), /^Only in the translation.*Marie-Antoine-Jules Senard/s);
+				await frame.locator("#fnpop").press("Escape");
 				await shot(page, `${size}-c-reader`);
 				// the reader's own Download ▾: the same formats as the page's menu; the page makes the file
 				await frame.locator("#bt-dl-toggle").click();

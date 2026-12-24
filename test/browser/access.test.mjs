@@ -347,6 +347,9 @@ for (const size of sizes) {
 				await page.click("#make");
 				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
 				const without = sent.length;
+				// its article is missing: it stays on the list, to be completed
+				assert.equal(await page.locator("#queue li").count(), 1);
+				assert.equal(await page.locator("#make").textContent(), "Make it again");
 				await page.check("#translate-comments");
 				await page.click("#make");
 				await page.waitForFunction(() => document.querySelector("#progress").hidden && document.querySelector("#result-books").children.length > 0, null, { timeout: 90_000 });

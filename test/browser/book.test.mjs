@@ -358,6 +358,40 @@ for (const size of sizes) {
 			}
 		});
 
+		test("links in a finished book leave the list; the button is for what's listed now", async () => {
+			const { context, page, problems } = await fresh(size);
+			try {
+				for (const name of ["one", "two"]) {
+					await context.route(`https://${name}.example.org/**`, (route) =>
+						route.fulfill({ contentType: "text/html", headers: { "access-control-allow-origin": "*" }, body: `<!doctype html><title>Page ${name}</title><article><h1>Page ${name}</h1>${`<p>A paragraph about ${name}, long enough to count as the text of an article on this page.</p>`.repeat(12)}</article>` }),
+					);
+				}
+				const add = async (name) => {
+					await page.fill("#links", `https://${name}.example.org/a`);
+					await page.click("#add-links");
+					await page.locator("#queue li.ok", { hasText: `Page ${name}` }).waitFor({ timeout: 30_000 });
+				};
+				await add("one");
+				await page.click("#make");
+				await page.locator("#result", { hasText: "Saved to My books" }).waitFor({ timeout: 60_000 });
+				assert.equal(await page.locator("#queue li").count(), 0);
+				await add("two");
+				assert.equal(await page.locator("#queue li").count(), 1);
+				assert.equal(await page.locator("#make").textContent(), "Make it");
+				await page.click("#make");
+				await page.locator("#result", { hasText: "Page two" }).waitFor({ timeout: 60_000 });
+				await page.locator("#result-used button").click();
+				assert.equal(await page.locator("#queue li").count(), 1);
+				assert.equal(await page.locator("#make").textContent(), "Make it again");
+				await page.locator("#queue li .x").click();
+				await add("one");
+				assert.equal(await page.locator("#make").textContent(), "Make it");
+				assert.deepEqual(problems.filter((p) => /pageerror|CSP/.test(p)), []);
+			} finally {
+				await context.close();
+			}
+		});
+
 		test("the links queue: rows can be reordered (drag, or Alt+arrow) and removed", async () => {
 			const { context, page, problems, calls } = await fresh(size);
 			try {

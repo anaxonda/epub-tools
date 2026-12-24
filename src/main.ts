@@ -16,6 +16,7 @@ import {
 	startCheck,
 	viaOf,
 } from "./access.ts";
+import { deleteReadAloud, readAloudSize } from "./read-aloud.ts";
 import { homeScreenApp, initInstall, keepOffline } from "./install.ts";
 import { captureHere, extensionState, inExtension, keepDownloads, moveKeptBooks, onSentPages, packagedReader } from "./extension-page.ts";
 import {
@@ -27,6 +28,7 @@ import {
 	onKeysChange,
 	PROVIDER_NAMES,
 	setKey,
+	VOICES_ONLY,
 } from "./keys.ts";
 import { putPending, takePending } from "./pending.ts";
 import { type Prepared, saveFile, sendHelp, shareButton, shareSheet } from "./share.ts";
@@ -106,6 +108,7 @@ const state = {
 	rows: [] as Row[],
 	translation: undefined as { name: string; bytes: Uint8Array } | undefined,
 	result: undefined as Book | undefined,
+	madeFrom: "",
 	running: undefined as AbortController | undefined,
 	save: localStorage.getItem("epub-tools:save") !== "off",
 };
@@ -370,11 +373,13 @@ function addLinks(text: string) {
 	render();
 }
 
-function startLinks() {
+function startLinks(keep = false) {
 	if (state.input?.kind !== "links") {
 		state.input = { kind: "links" };
 		setChoice("book");
-		clearResult();
+		if (!keep) {
+			clearResult();
+		}
 	}
 }
 
@@ -1314,6 +1319,7 @@ async function chooseTranslation(name: string, bytes: Uint8Array) {
 	});
 }
 $("fill").addEventListener("change", () => render());
+$("keep-unmatched").addEventListener("change", () => render());
 
 // ------------------------------------------------------------------ step 3: options and making
 
@@ -1347,6 +1353,37 @@ function dalaOptions() {
 const display = () => $<HTMLSelectElement>("opt-display").value as "footnote" | "inline";
 const breaks = () => $<HTMLSelectElement>("opt-breaks").value;
 const pageSize = () => $<HTMLSelectElement>("opt-page").value;
+
+/** What a book is made of: with the same again, the button says "Make it again". */
+const madeFrom = () =>
+	JSON.stringify([
+		state.input?.kind === "file" ? state.input.name : state.rows.filter((row) => row.status === "ok").map((row) => row.url),
+		choice(),
+	]);
+
+/** Pages that are in the book leave the list; one that's missing something stays, to be completed. */
+function takeUsed(used: Row[], omitted: Omitted[]) {
+	const lacking = new Set(omitted.map((item) => item.url));
+	const done = used.filter((row) => !lacking.has(row.url) && !(row.article && (row.article.status !== "ok" || lacking.has(row.article.url))));
+	const what = choice();
+	state.rows = state.rows.filter((row) => !done.includes(row));
+	if (!state.rows.length) {
+		state.input = undefined;
+	}
+	const line = $("result-used");
+	line.hidden = !done.length;
+	const back = el("button", { type: "button", className: "link", textContent: done.length === 1 ? "Put the link back" : `Put the ${done.length} links back` });
+	back.addEventListener("click", () => {
+		startLinks(true);
+		state.rows = [...done, ...state.rows.filter((row) => !done.some((d) => d.url === row.url))];
+		line.hidden = true;
+		if (!choice()) {
+			setChoice(what);
+		}
+		render();
+	});
+	line.replaceChildren(back);
+}
 
 function readyToMake(): string | undefined {
 	const input = state.input;
@@ -1409,12 +1446,15 @@ async function make() {
 	$("progress").hidden = false;
 	$<HTMLButtonElement>("make").disabled = true;
 	progress("Starting")(0, 1);
+	const from = madeFrom();
+	const used: Row[] = [];
 	try {
 		const sources: { title: string; epub: Uint8Array; omitted: Omitted[] }[] = [];
 		if (input.kind === "links") {
 			const ready = state.rows.filter((row) => row.status === "ok" && row.capture);
 			progress("Fetching linked articles")(0, 1);
 			await Promise.all(ready.map((row) => row.article?.done));
+			used.push(...ready);
 			signal.throwIfAborted();
 			const captures = ready.map((row) => row.capture as Capture);
 			// a thread's article goes in with its thread, unless it's in the list itself
@@ -1448,6 +1488,7 @@ async function make() {
 			}
 		} else if (choice() === "apart") {
 			showResult(await takeApart(input, signal));
+			state.madeFrom = from;
 			void renderBooks();
 			return;
 		} else {
@@ -1488,6 +1529,7 @@ async function make() {
 						original.slice(),
 						state.translation.bytes.slice(),
 						{
+							keepUnmatched: $<HTMLInputElement>("keep-unmatched").checked,
 							fillGaps: fill ? "all" : "none",
 							translator: fill ? translateOptions() : undefined,
 						},
@@ -1531,7 +1573,11 @@ async function make() {
 			]);
 			made.push(book);
 		}
+		state.madeFrom = from;
 		showResult(made);
+		if (used.length) {
+			takeUsed(used, made.flatMap((book) => (book.meta.omitted as Omitted[]) ?? []));
+		}
 		void renderBooks();
 	} catch (error) {
 		if (codeOf(error) !== "cancelled") {
@@ -1604,6 +1650,7 @@ function clearResult() {
 	state.result = undefined;
 	$("result").hidden = true;
 	$("result-books").replaceChildren();
+	$("result-used").hidden = true;
 	showError("make-error", undefined);
 }
 
@@ -2456,6 +2503,7 @@ const settings = $<HTMLDialogElement>("settings");
 /** Opens Settings, at one way in for blocked sites if asked. */
 function openSettings(at?: Way) {
 	renderKeysSettings();
+	void renderSpeechStorage();
 	void renderAbout();
 	void renderBookmarklet();
 	renderWays();
@@ -2516,12 +2564,25 @@ saveSwitch.addEventListener("change", async () => {
 	void renderBooks();
 });
 
+/** What the reader downloaded or made for reading aloud. */
+async function renderSpeechStorage() {
+	const size = await readAloudSize().catch(() => 0);
+	$("speech-size").textContent = `Read-aloud voices and audio: ${size ? formatSize(size) : "none"}`;
+	$("speech-delete").hidden = !size;
+}
+$("speech-delete").addEventListener("click", async () => {
+	if (confirm("Delete the downloaded voices and the audio made or bought for reading aloud?")) {
+		await deleteReadAloud().catch((error) => toast(message(error)));
+		await renderSpeechStorage();
+	}
+});
+
 function renderKeysSettings() {
 	const list = $("keys");
 	list.replaceChildren(
 		...(Object.keys(PROVIDER_NAMES) as KeyProvider[]).map((p) => {
 			const status = keyStatus(p);
-			const item = el("li", {}, el("span", { textContent: status || `${PROVIDER_NAMES[p]}: no key` }));
+			const item = el("li", {}, el("span", { textContent: status || `${PROVIDER_NAMES[p]}: no key${VOICES_ONLY.has(p) ? " (voices)" : ""}` }));
 			if (status) {
 				const forget = el("button", { type: "button", className: "link", textContent: "Forget" });
 				forget.addEventListener("click", () => setKey(p, undefined, false));
@@ -2746,10 +2807,11 @@ function render() {
 	const why = readyToMake();
 	const busy = Boolean(state.running);
 	$<HTMLButtonElement>("make").disabled = Boolean(why) || busy;
-	// once made, making it again is the lesser choice
-	$("make").classList.toggle("primary", !made);
-	$("make").classList.toggle("secondary", made);
-	$("make").textContent = made ? "Make it again" : "Make it";
+	// once made, making the same again is the lesser choice
+	const again = made && state.madeFrom === madeFrom();
+	$("make").classList.toggle("primary", !again);
+	$("make").classList.toggle("secondary", again);
+	$("make").textContent = again ? "Make it again" : "Make it";
 	$("make").hidden = !makesBook(c);
 	$("make-hint").textContent = busy ? "" : (why ?? "");
 	$("make-hint").hidden = !why || busy || !makesBook(c);

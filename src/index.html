@@ -14,6 +14,8 @@
 <meta name="apple-mobile-web-app-title" content="epub-tools">
 <meta name="theme-color" content="#131518">
 <script src="theme.js"></script>
+<link rel="stylesheet" href="picker.css">
+<script src="picker.js" defer></script>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="main.js"></script>
 </head>
@@ -131,6 +133,7 @@
 			<strong id="translation-label" class="button secondary pick">Choose the published translation</strong>
 			<small>The same book as an EPUB, in the other language</small>
 		</label>
+		<label class="check"><input type="checkbox" id="keep-unmatched"> Keep parts only the translation has, such as a foreword or translator’s notes, as ✻ footnotes</label>
 		<label class="check"><input type="checkbox" id="fill"> Fill gaps the translation skips with a language model</label>
 		<p class="hint" id="fill-note" hidden>Uses the language model and key under “Translate it”.</p>
 	</div>
@@ -205,6 +208,7 @@
 			<ul id="omitted-list"></ul>
 		</div>
 		<ul id="result-books" class="result-books"></ul>
+		<p id="result-used" class="hint small" hidden></p>
 	</div>
 </section>
 
@@ -249,6 +253,9 @@
 	<label class="switch"><input type="checkbox" id="save-books" checked> <span>Save my books in this browser</span></label>
 	<p class="hint" id="save-note">On: your books stay here, on this device only, until you delete them.</p>
 
+	<h3>Storage</h3>
+	<p class="setting-row"><span id="speech-size">Read-aloud voices and audio: none</span> <button type="button" class="link" id="speech-delete" hidden>Delete</button></p>
+
 	<div id="install">
 		<h3>Install as an app</h3>
 		<p class="hint">Opens from your Home Screen or app list, and works offline: read your books and convert files. Fetching links, translating and looking up words need a connection.</p>
@@ -262,8 +269,8 @@
 		<p id="install-other" class="hint" hidden>In Chrome or Edge, open the browser's menu and choose Install or Add to Home screen.</p>
 		<p id="install-apple-note" class="hint" hidden>On iPhone and iPad the app has its own My books, separate from Safari's. To move books over, use “Save all books to a file” in Safari, then choose that file in the app.</p>
 	</div>
-	<h3>API keys</h3>
-	<p class="hint">Only needed for a language model. A key goes only to its provider, straight from this page. Keys are kept for this visit only, unless you tick “Remember”.</p>
+	<h3>Accounts</h3>
+	<p class="hint">API keys for language models and paid voices. A key goes only to its provider, straight from this page. Keys are kept for this visit only, unless you tick “Remember”; the reader then uses them too.</p>
 	<ul class="keys" id="keys"></ul>
 	<label class="check small"><input type="checkbox" id="remember-settings"> Remember keys I add on this device</label>
 

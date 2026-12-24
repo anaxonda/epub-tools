@@ -4,24 +4,55 @@
 // (OAuth with PKCE): this page sends a hashed secret, OpenRouter returns a
 // one-time code here, and the page trades code and secret for a key.
 
-export type KeyProvider = "openrouter" | "openai";
+export type KeyProvider = "openrouter" | "openai" | "elevenlabs" | "xai" | "google";
 export const PROVIDER_NAMES: Record<KeyProvider, string> = {
 	openrouter: "OpenRouter",
 	openai: "OpenAI",
+	elevenlabs: "ElevenLabs",
+	xai: "xAI",
+	google: "Google",
 };
+/** Only the reader uses these, to read aloud. */
+export const VOICES_ONLY: ReadonlySet<KeyProvider> = new Set(["elevenlabs", "xai", "google"]);
 
 const keys = new Map<KeyProvider, string>();
 const listeners = new Set<() => void>();
-const storageKey = (provider: KeyProvider) => `epub-tools:key:${provider}`;
+/** The reader's own names, so a key remembered here or there is in both. */
+const PREFIX = "bitextual-epub:key:";
+const storageKey = (provider: KeyProvider) => `${PREFIX}${provider}`;
+const oldKey = (provider: KeyProvider) => `epub-tools:key:${provider}`;
 
 for (const provider of Object.keys(PROVIDER_NAMES) as KeyProvider[]) {
 	try {
+		const old = localStorage.getItem(oldKey(provider));
+		if (old) {
+			if (!localStorage.getItem(storageKey(provider))) {
+				localStorage.setItem(storageKey(provider), old);
+			}
+			localStorage.removeItem(oldKey(provider));
+		}
 		const saved = localStorage.getItem(storageKey(provider));
 		if (saved) {
 			keys.set(provider, saved);
 		}
 	} catch {}
 }
+
+// a key added or removed in the reader, or in another tab
+globalThis.addEventListener?.("storage", (event: StorageEvent) => {
+	const provider = event.key?.startsWith(PREFIX) ? (event.key.slice(PREFIX.length) as KeyProvider) : undefined;
+	if (!provider || !(provider in PROVIDER_NAMES)) {
+		return;
+	}
+	if (event.newValue) {
+		keys.set(provider, event.newValue);
+	} else if (keys.get(provider) === event.oldValue) {
+		keys.delete(provider);
+	}
+	for (const listener of listeners) {
+		listener();
+	}
+});
 
 export function getKey(provider: string): string | undefined {
 	return keys.get(provider as KeyProvider);

@@ -69,15 +69,16 @@ const reader = await readerHashes();
 const CSP = [
 	"default-src 'none'",
 	// Cloudflare Turnstile, for dala's relay (blocked links, only if allowed)
-	`script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com ${reader.scripts.join(" ")}`.trim(),
+	`script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com https://anaxonda.github.io/bitextual-epub/lib/speech/ ${reader.scripts.join(" ")}`.trim(),
 	`style-src 'self' ${reader.styles.join(" ")}`.trim(),
 	"img-src 'self' data: blob:",
 	"font-src 'self' data: blob:",
 	"media-src 'self' data: blob:",
 	// translation providers, Wiktionary, Google's free translation, a model on
 	// this computer, and any https page (dala reads the pages you paste)
-	"connect-src 'self' https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
-	"worker-src 'self'",
+	"connect-src 'self' blob: https://openrouter.ai https://api.openai.com https://en.wiktionary.org https://translate.googleapis.com https: http://localhost:* http://127.0.0.1:*",
+	// the reader's free voices: their engine comes from bitextual's site
+	"worker-src 'self' blob: https://anaxonda.github.io/bitextual-epub/lib/speech/",
 	"manifest-src 'self'",
 	"frame-src 'self' blob: https://challenges.cloudflare.com",
 	// dala gives the pages it parses here their own <base>, so relative links and
@@ -117,6 +118,10 @@ const statics = ["favicon.svg", "theme.js", "print.html", "print.js", "manifest.
 for (const file of [...statics, ...extras]) {
 	await cp(join(root, "src", file), join(dist, file));
 }
+// Android's drop-down lists, in the page's own style: the reader's
+const picker = await import(pathToFileURL(join(root, "vendor/bitextual/bitextual.js")).href);
+await writeFile(join(dist, "picker.js"), picker.PICKER_SCRIPT);
+await writeFile(join(dist, "picker.css"), picker.PICKER_CSS);
 await cp(join(root, "vendor"), join(dist, "vendor"), { recursive: true });
 // The service worker: everything but the word lists (large; kept once used),
 // as one version named by the files' contents.
@@ -126,6 +131,8 @@ const precache = [
 	"worker.js",
 	"style.css",
 	...statics,
+	"picker.js",
+	"picker.css",
 	"vendor/versions.json",
 	"vendor/bitextual/bitextual.js",
 	"vendor/bitextual/hunalign.wasm",

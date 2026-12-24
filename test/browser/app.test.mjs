@@ -179,6 +179,50 @@ describe(`${browserName} · as an app`, () => {
 		await context.close();
 	});
 
+	test("keys and read-aloud storage are the reader's own, and can be removed here", async () => {
+		const { context, page } = await open(browser, url, "desktop");
+		try {
+			await page.evaluate(async () => {
+				localStorage["epub-tools:key:openrouter"] = "sk-old-1234";
+				localStorage["bitextual-epub:key:xai"] = "xai-5678";
+				localStorage["bitextual-reader:speech:have:x"] = "1";
+				await (await caches.open("bitextual-voices-v1")).put("/voice", new Response(new Uint8Array(2 * 1024 * 1024)));
+				await new Promise((resolve) => {
+					const request = indexedDB.open("bitextual-speech", 2);
+					request.onupgradeneeded = () => ["pieces", "files"].map((name) => request.result.createObjectStore(name));
+					request.onsuccess = () => {
+						const t = request.result.transaction("pieces", "readwrite");
+						t.objectStore("pieces").put({ data: new Uint8Array(1024 * 1024) }, "a");
+						t.oncomplete = () => (request.result.close(), resolve());
+					};
+				});
+			});
+			await page.reload();
+			await page.click("#open-settings");
+			const keys = await page.innerText("#keys");
+			assert.match(keys, /OpenRouter key ready \(…1234\), remembered/);
+			assert.match(keys, /xAI key ready \(…5678\)/);
+			assert.match(keys, /ElevenLabs: no key \(voices\)/);
+			// moved to the name the reader uses
+			assert.deepEqual(
+				await page.evaluate(() => [localStorage["bitextual-epub:key:openrouter"], localStorage["epub-tools:key:openrouter"] ?? null]),
+				["sk-old-1234", null],
+			);
+			await page.locator("#speech-size", { hasText: "3.0 MB" }).waitFor();
+			// the reader's page (another document of this site) removes a key: gone here too
+			const other = await context.newPage();
+			await other.goto(url);
+			await other.evaluate(() => localStorage.removeItem("bitextual-epub:key:xai"));
+			await page.locator("#keys", { hasText: "xAI: no key" }).waitFor();
+			page.once("dialog", (dialog) => dialog.accept());
+			await page.click("#speech-delete");
+			await page.locator("#speech-size", { hasText: "none" }).waitFor();
+			assert.equal(await page.evaluate(() => localStorage["bitextual-reader:speech:have:x"] ?? null), null);
+		} finally {
+			await context.close();
+		}
+	});
+
 	test("an iPhone Home Screen app: saves through the share sheet, asks for a key", async () => {
 		const { context, page } = await open(browser, url, "phone", {
 			userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",

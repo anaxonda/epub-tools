@@ -108,9 +108,11 @@ export async function moveKeptBooks(put: (title: string, epub: Uint8Array) => Pr
 	return moved;
 }
 
-/** The reader's page with its script from the extension: inline ones don't run there. */
+/** The reader's page with its script, and its voices' engine, from the extension: nothing else runs there. */
 export function packagedReader(html: string): string {
 	const at = html.lastIndexOf("<script>");
 	const end = html.indexOf("</script>", at);
-	return at < 0 || end < 0 ? html : `${html.slice(0, at)}<script src="${new URL("reader.js", location.href).href}">${html.slice(end)}`;
+	if (at < 0 || end < 0) return html;
+	const page = `${html.slice(0, at)}<script src="${new URL("reader.js", location.href).href}">${html.slice(end)}`;
+	return page.replace("<html ", `<html data-speech="${new URL("speech/speech.js", location.href).href}" `);
 }

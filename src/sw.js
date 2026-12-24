@@ -30,7 +30,7 @@ self.addEventListener("message", (event) => {
 self.addEventListener("fetch", (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
-	if (request.method !== "GET" || url.origin !== location.origin || !url.href.startsWith(self.registration.scope)) return;
+	if (request.method !== "GET" || url.origin !== location.origin || !(url.href.startsWith(self.registration.scope) || url.pathname.includes("/lib/speech/"))) return;
 	event.respondWith(
 		(async () => {
 			const own = await (await caches.open(SITE)).match(request, { ignoreSearch: true });
@@ -38,7 +38,7 @@ self.addEventListener("fetch", (event) => {
 			const extra = await caches.open(EXTRA);
 			try {
 				const response = await fetch(request);
-				if (response.ok && url.pathname.includes("/dictionaries/")) await extra.put(request, response.clone());
+				if (response.ok && /\/(dictionaries|speech)\//.test(url.pathname)) await extra.put(request, response.clone());
 				return response;
 			} catch (error) {
 				const kept = await extra.match(request, { ignoreSearch: true });
